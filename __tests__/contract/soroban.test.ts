@@ -111,6 +111,9 @@ import {
   getTokenMetadata,
   getApprovedTokenIds,
   submitInvoiceTransaction,
+  transferInvoice,
+  getSuggestedDiscountRate,
+  getFundQueueResolution,
   type SubmitInvoiceArgs,
 } from '@/utils/soroban';
 
@@ -295,6 +298,63 @@ describe('soroban – mark_paid', () => {
     await markPaid(PAYER, BigInt(3), BigInt(250_000_000));
     expect(nativeToScVal).toHaveBeenCalledWith(BigInt(3), { type: 'u64' });
     expect(nativeToScVal).toHaveBeenCalledWith(BigInt(250_000_000), { type: 'i128' });
+  });
+});
+
+describe('soroban – transfer_invoice (#1493)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
+    (rpc.assembleTransaction as any).mockReturnValue(mockAssembledTx);
+    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } } as any);
+    mockServer.getAccount.mockResolvedValue(mockAccount());
+  });
+
+  it('builds a transfer_invoice transaction', async () => {
+    const tx = await transferInvoice(FREELANCER, BigInt(1), PAYER === FREELANCER ? FUNDER : PAYER);
+    expect(tx).toBeDefined();
+  });
+
+  it('blocks transferring an invoice to its current freelancer', async () => {
+    await expect(transferInvoice(FREELANCER, BigInt(1), FREELANCER)).rejects.toThrow(
+      'Cannot transfer'
+    );
+  });
+});
+
+describe('soroban – suggested_discount_rate (#1494)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
+  });
+
+  it('returns the contract-suggested bps for a valid payer', async () => {
+    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: 250 } } as any);
+    (scValToNative as any).mockReturnValue(250);
+    expect(await getSuggestedDiscountRate(PAYER)).toBe(250);
+  });
+
+  it('returns null when the read fails', async () => {
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
+    expect(await getSuggestedDiscountRate(PAYER)).toBeNull();
+  });
+});
+
+describe('soroban – get_queue_resolution (#1492)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
+  });
+
+  it('returns the approved funder once the queue has resolved', async () => {
+    mockServer.simulateTransaction.mockResolvedValue({ result: { retval: FUNDER } } as any);
+    (scValToNative as any).mockReturnValue(FUNDER);
+    expect(await getFundQueueResolution(BigInt(1))).toBe(FUNDER);
+  });
+
+  it('returns null while unresolved or for an invoice with no queue', async () => {
+    (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
+    expect(await getFundQueueResolution(BigInt(1))).toBeNull();
   });
 });
 

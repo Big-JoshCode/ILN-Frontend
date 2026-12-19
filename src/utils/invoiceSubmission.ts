@@ -42,10 +42,13 @@ export function parseAmountToUnits(value: string, decimals = 7): bigint | null {
   return whole + BigInt(paddedDecimals);
 }
 
-export function parseDiscountRateToBps(value: string): number | null {
+export function parseDiscountRateToBps(
+  value: string,
+  maxDiscountRatePercent = MAX_DISCOUNT_RATE_PERCENT
+): number | null {
   const rate = Number.parseFloat(value);
 
-  if (!Number.isFinite(rate) || rate <= 0 || rate > MAX_DISCOUNT_RATE_PERCENT) {
+  if (!Number.isFinite(rate) || rate <= 0 || rate > maxDiscountRatePercent) {
     return null;
   }
 
@@ -122,7 +125,10 @@ export function validateInvoiceForm(
   _decimals = 7,
   tokenSymbol = 'USDC',
   nowInSeconds = Math.floor(Date.now() / 1000),
-  maxInvoiceAmountUnits?: bigint | null
+  maxInvoiceAmountUnits?: bigint | null,
+  // #1495: governance-controlled bound from the contract's `get_config`, not
+  // a hard-coded 50%. Caller injects it so this stays pure and testable.
+  maxDiscountRatePercent = MAX_DISCOUNT_RATE_PERCENT
 ): Partial<Record<keyof InvoiceFormValues | 'wallet', string>> {
   const errors: Partial<Record<keyof InvoiceFormValues | 'wallet', string>> = {};
 
@@ -169,11 +175,11 @@ export function validateInvoiceForm(
     errors.dueDate = 'Due date cannot exceed 365 days';
   }
 
-  const discountRateBps = parseDiscountRateToBps(values.discountRate);
+  const discountRateBps = parseDiscountRateToBps(values.discountRate, maxDiscountRatePercent);
   if (!values.discountRate) {
     errors.discountRate = 'Discount rate must be provided.';
   } else if (discountRateBps === null || discountRateBps < 100) {
-    errors.discountRate = `Discount rate must be between 1% and 50%`;
+    errors.discountRate = `Discount rate must be between 1% and ${maxDiscountRatePercent}%`;
   }
 
   if (!values.tokenId.trim()) {

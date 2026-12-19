@@ -907,6 +907,86 @@ export async function fundInvoice(
   return rpc.assembleTransaction(tx, sim).build();
 }
 
+// ─── Write: transfer invoice to a new freelancer address (#1493) ──────────────
+// Submitter-only; mirrors the LP transfer flow's destination-confirmation UX
+// but shares this client builder instead of building a transaction inline.
+
+export async function transferInvoice(
+  submitter: string,
+  invoice_id: bigint,
+  new_freelancer: string,
+  payer?: string
+) {
+  if (new_freelancer === submitter || new_freelancer === payer) {
+    throw new Error('Cannot transfer an invoice to the current freelancer or the payer address.');
+  }
+  const params: xdr.ScVal[] = [
+    nativeToScVal(invoice_id, { type: 'u64' }),
+    Address.fromString(new_freelancer).toScVal(),
+  ];
+  const account = await server.getAccount(submitter);
+  const tx = new TransactionBuilder(account, {
+    fee: '10000',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeHostFunction({
+        func: xdr.HostFunction.hostFunctionTypeInvokeContract(
+          new xdr.InvokeContractArgs({
+            contractAddress: Address.fromString(CONTRACT_ID).toScAddress(),
+            functionName: 'transfer_invoice',
+            args: params,
+          })
+        ),
+        auth: [],
+      })
+    )
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${sim.error}`);
+  }
+  return rpc.assembleTransaction(tx, sim).build();
+}
+
+// ─── Read: contract-suggested discount rate for a payer (#1494) ───────────────
+// Returns bps, or null on an invalid payer or a failed read -- callers should
+// treat null as "no suggestion available" rather than blocking submission.
+
+export async function getSuggestedDiscountRate(payer: string): Promise<number | null> {
+  try {
+    const params: xdr.ScVal[] = [Address.fromString(payer).toScVal()];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'suggested_discount_rate', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native === null || native === undefined ? null : Number(native);
+  } catch {
+    return null;
+  }
+}
+
+// ─── Read: fund queue resolution for an invoice (#1492) ───────────────────────
+// Returns the approved funder's address once the queue has resolved, or null
+// while it's still open / unresolved / the invoice has no queue at all.
+
+export async function getFundQueueResolution(invoice_id: bigint): Promise<string | null> {
+  try {
+    const params: xdr.ScVal[] = [nativeToScVal(invoice_id, { type: 'u64' })];
+    const callResult = await server.simulateTransaction(
+      buildReadTransaction(CONTRACT_ID, 'get_queue_resolution', params)
+    );
+    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return null;
+    const native = scValToNative(callResult.result.retval);
+    return native ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ─── Write: mark paid ─────────────────────────────────────────────────────────
 
 export async function markPaid(payer: string, invoice_id: bigint, amount: bigint) {
