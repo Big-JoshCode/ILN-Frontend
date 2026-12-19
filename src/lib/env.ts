@@ -36,6 +36,7 @@ export const env = {
     'Test SDF Network ; September 2015'
   ),
   NEXT_PUBLIC_RPC_URL: optionalEnv('NEXT_PUBLIC_RPC_URL', 'https://soroban-testnet.stellar.org'),
+  NEXT_PUBLIC_RPC_URLS: process.env.NEXT_PUBLIC_RPC_URLS || '',
   NEXT_PUBLIC_NETWORK_NAME: optionalEnv('NEXT_PUBLIC_NETWORK_NAME', 'TESTNET'),
   NEXT_PUBLIC_STELLAR_NETWORK: optionalEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'testnet'),
   NEXT_PUBLIC_SEP10_HOME_DOMAIN: process.env.NEXT_PUBLIC_SEP10_HOME_DOMAIN || '',

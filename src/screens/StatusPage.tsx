@@ -2,6 +2,7 @@
 
 import StatusIncidentHistory from '@/components/StatusIncidentHistory';
 import StatusSubscribe from '@/components/StatusSubscribe';
+import { RpcEndpointStatusWidget } from '@/components/indexer/IndexerStatus';
 
 /**
  * In-app status page (#935, #937). The live current-state page remains
@@ -28,6 +29,11 @@ export default function StatusPage() {
           .
         </p>
       </div>
+
+      <section>
+        <h2 className="text-lg font-medium mb-3">Network</h2>
+        <RpcEndpointStatusWidget />
+      </section>
 
       <section>
         <h2 className="text-lg font-medium mb-3">Incident History</h2>
