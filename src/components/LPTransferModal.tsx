@@ -9,18 +9,18 @@ import TokenSelector from './TokenSelector';
 import { formatTokenAmount } from '@/utils/format';
 import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import DestinationConfirmationInput from './DestinationConfirmationInput';
+import { getRpcClient } from '@/utils/rpc-client';
+import { getInclusionFee } from '@/utils/fees';
 import {
   TransactionBuilder,
   Operation,
   Address,
   nativeToScVal,
-  BASE_FEE,
   rpc,
 } from '@stellar/stellar-sdk';
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
   TESTNET_XLM_TOKEN_ID,
@@ -71,10 +71,10 @@ interface LPTransferModalProps {
 }
 
 async function buildTransferLPPositionTx(funder: string, invoiceId: bigint, newOwner: string) {
-  const server = new rpc.Server(RPC_URL);
+  const server = getRpcClient();
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(

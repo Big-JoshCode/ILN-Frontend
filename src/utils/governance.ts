@@ -70,6 +70,7 @@ import {
   type ProposalLoadErrorCode,
 } from '@/lib/governance/proposal-events';
 import { getApprovedTokenIds, getTokenMetadata } from '@/utils/soroban';
+import { getRpcClient } from '@/utils/rpc-client';
 
 export type { CreateProposalFormType, CreateProposalPayload, AcceptedToken, ProtocolParameters };
 export type { ParameterUpdateEvent, CreateProposalStage };
@@ -110,7 +111,7 @@ export {
 
 // ─── RPC & Contract helpers ───────────────────────────────────────────────────
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 const NETWORK_PASSPHRASES = {

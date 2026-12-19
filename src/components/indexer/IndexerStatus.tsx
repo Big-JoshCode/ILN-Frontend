@@ -6,6 +6,7 @@ import {
   formatIndexerAge,
   type IndexerFreshness,
 } from '@/lib/indexer/freshness';
+import { getRpcEndpointStatuses, type RpcEndpointStatus } from '@/utils/rpc-client';
 
 /** How often freshness is re-evaluated while a view stays open. */
 export const FRESHNESS_TICK_MS = 30_000;
@@ -71,6 +72,44 @@ export function IndexerFreshnessBadge({ freshness }: { freshness: IndexerFreshne
         {status.state === 'fresh' ? 'sync' : status.state === 'stale' ? 'history' : 'help'}
       </span>
       {label}
+    </p>
+  );
+}
+
+
+/**
+ * Shows which Soroban RPC endpoint currently serves reads, plus how many
+ * endpoints are configured and whether any circuit is open (#1485).
+ */
+export function RpcEndpointStatusWidget() {
+  const [statuses, setStatuses] = useState<RpcEndpointStatus[]>(() => getRpcEndpointStatuses());
+  useEffect(() => {
+    const id = setInterval(() => setStatuses(getRpcEndpointStatuses()), FRESHNESS_TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const active = statuses.find((status) => status.active);
+  const openCount = statuses.filter((status) => status.circuitOpen).length;
+
+  return (
+    <p
+      role="status"
+      data-active-endpoint={active?.endpoint ?? ''}
+      className="inline-flex flex-wrap items-center gap-1.5 self-start rounded-full border border-outline-variant/20 px-2.5 py-1 text-[11px] font-medium text-on-surface-variant"
+    >
+      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+        dns
+      </span>
+      <span>
+        Active RPC endpoint:{' '}
+        <span translate="no">{active?.endpoint ?? 'not configured'}</span>
+      </span>
+      {statuses.length > 1 && (
+        <span>
+          · {statuses.length} endpoints configured
+          {openCount > 0 ? ` · ${openCount} in cooldown` : ''}
+        </span>
+      )}
     </p>
   );
 }

@@ -312,10 +312,16 @@ describe('soroban – cancel_invoice', () => {
     expect(result.tx).toBeDefined();
   });
 
-  it('falls back to Account constructor when getAccount fails', async () => {
-    mockServer.getAccount.mockRejectedValueOnce(new Error('Account not found'));
-    const result = await cancelInvoice(FREELANCER, BigInt(2));
-    expect(result.tx).toBeDefined();
+  it('rejects before signing when getAccount fails', async () => {
+    mockServer.getAccount.mockRejectedValueOnce(new Error('fetch failed'));
+    await expect(cancelInvoice(FREELANCER, BigInt(2))).rejects.toThrow(/network is unavailable/i);
+    expect(mockServer.simulateTransaction).not.toHaveBeenCalled();
+  });
+
+  it('maps a getAccount 404 to an account-not-funded message', async () => {
+    mockServer.getAccount.mockRejectedValueOnce(new Error('Account not found (404)'));
+    await expect(cancelInvoice(FREELANCER, BigInt(3))).rejects.toThrow(/not funded/i);
+    expect(mockServer.simulateTransaction).not.toHaveBeenCalled();
   });
 
   it('throws when cancel simulation fails', async () => {

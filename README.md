@@ -144,7 +144,8 @@ The checked-in example ships with safe Stellar Testnet defaults, so local UI dev
 | -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
 | `NEXT_PUBLIC_CONTRACT_ID`              | `CD3TE3IAHM737P236XZL2OYU275ZKD6MN7YH7PYYAXYIGEH55OPEWYJC` | Invoice Factoring smart contract ID on Soroban Testnet.        |
 | `NEXT_PUBLIC_NETWORK_PASSPHRASE`       | `Test SDF Network ; September 2015`                        | Stellar network passphrase.                                    |
-| `NEXT_PUBLIC_RPC_URL`                  | `https://soroban-testnet.stellar.org`                      | Soroban RPC endpoint.                                          |
+| `NEXT_PUBLIC_RPC_URL`                  | `https://soroban-testnet.stellar.org`                      | Soroban RPC endpoint (kept for backwards compatibility).       |
+| `NEXT_PUBLIC_RPC_URLS`                 | (unset)                                                    | Optional comma-separated ordered Soroban RPC endpoints. Read calls fail over on transport errors; writes stay pinned. https is required in production. |
 | `NEXT_PUBLIC_NETWORK_NAME`             | `TESTNET`                                                  | Human-readable network label (`TESTNET`, `MAINNET`, `LOCAL`).  |
 | `NEXT_PUBLIC_STELLAR_NETWORK`          | `testnet`                                                  | Network type identifier (`testnet`, `public`).                 |
 | `NEXT_PUBLIC_SEP10_HOME_DOMAIN`        | _(unset)_                                                  | Optional SEP-10 home domain; defaults to the browser hostname. |

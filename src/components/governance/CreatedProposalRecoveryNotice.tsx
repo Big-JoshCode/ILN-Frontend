@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { rpc } from '@stellar/stellar-sdk';
-import { GOVERNANCE_CONTRACT_ID, NETWORK_PASSPHRASE, RPC_URL } from '@/constants';
+import { GOVERNANCE_CONTRACT_ID, NETWORK_PASSPHRASE } from '@/constants';
+import { getRpcClient } from '@/utils/rpc-client';
 import {
   forgetTrackedProposal,
   getTrackedProposals,
@@ -26,7 +26,7 @@ export default function CreatedProposalRecoveryNotice() {
     );
     if (tracked.length === 0) return;
 
-    const server = new rpc.Server(RPC_URL);
+    const server = getRpcClient();
     void Promise.all(
       tracked.map((entry) => reconcileTrackedProposal(entry, (hash) => server.getTransaction(hash)))
     ).then((results) => {
