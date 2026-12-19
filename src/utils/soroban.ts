@@ -23,7 +23,8 @@ import { parseFundingAllocation, type FundingAllocation } from './funding-alloca
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
 import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
-import { getRpcClient } from './rpc-client';
+import { getRpcClient, RpcTimeoutError } from './rpc-client';
+import { formatContractError } from './contractErrorFormatter';
 import { getInclusionFee } from './fees';
 
 // ─── RPC & constants ──────────────────────────────────────────────────────────
@@ -1231,12 +1232,23 @@ export async function cancelInvoice(
   freelancer: string,
   invoiceId: bigint
 ): Promise<{ tx: Transaction }> {
-  // Use a default sequence number / account for preparing or real one if needed
+  // A real source account is required: a fabricated sequence number would
+  // produce an invalid transaction and hide the real cause (unfunded account
+  // or unavailable RPC). Surface the failure before the wallet opens (#1487).
   let account: Account;
   try {
     account = await server.getAccount(freelancer);
-  } catch {
-    account = new Account(freelancer, '1');
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const isNotFound = /\b404\b|not found|unfunded|does not exist/i.test(raw);
+    const formatted = formatContractError(
+      error instanceof RpcTimeoutError
+        ? error
+        : isNotFound
+          ? new Error(`Account not found or not funded: ${freelancer}`)
+          : new Error(`Network unavailable: could not load account ${freelancer}.`)
+    );
+    throw new Error(formatted.userFriendlyMessage, { cause: error });
   }
 
   const contract = new Contract(CONTRACT_ID);
