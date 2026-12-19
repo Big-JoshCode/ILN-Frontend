@@ -10,12 +10,12 @@ import { formatTokenAmount } from '@/utils/format';
 import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import DestinationConfirmationInput from './DestinationConfirmationInput';
 import { getRpcClient } from '@/utils/rpc-client';
+import { getInclusionFee } from '@/utils/fees';
 import {
   TransactionBuilder,
   Operation,
   Address,
   nativeToScVal,
-  BASE_FEE,
   rpc,
 } from '@stellar/stellar-sdk';
 import {
@@ -74,7 +74,7 @@ async function buildTransferLPPositionTx(funder: string, invoiceId: bigint, newO
   const server = getRpcClient();
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(

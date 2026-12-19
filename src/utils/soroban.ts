@@ -24,6 +24,7 @@ import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
 import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
 import { getRpcClient } from './rpc-client';
+import { getInclusionFee } from './fees';
 
 // ─── RPC & constants ──────────────────────────────────────────────────────────
 
@@ -574,7 +575,7 @@ export async function approveToken({
   ];
 
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -923,7 +924,7 @@ export async function fundInvoice(
 
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -957,7 +958,7 @@ export async function markPaid(payer: string, invoice_id: bigint, amount: bigint
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -989,7 +990,7 @@ export async function appealDefault(payer: string, invoice_id: bigint, evidence_
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1023,7 +1024,7 @@ export async function disputeInvoice(payer: string, invoice_id: bigint, reason_h
   ];
   const account = await server.getAccount(payer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1079,7 +1080,7 @@ export async function claimDefault(funder: string, invoice_id: bigint) {
   ];
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1137,7 +1138,7 @@ export async function submitInvoice(
 
   const account = await server.getAccount(args.freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1199,7 +1200,7 @@ export async function updateInvoice(args: UpdateInvoiceArgs): Promise<{ tx: Tran
 
   const account = await server.getAccount(args.freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1241,7 +1242,7 @@ export async function cancelInvoice(
   const contract = new Contract(CONTRACT_ID);
 
   const txUrl = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(contract.call('cancel_invoice', nativeToScVal(invoiceId, { type: 'u64' })))
@@ -1331,7 +1332,7 @@ export async function submitInvoiceTransaction({
   ];
 
   const tx = new TransactionBuilder(sourceAccount, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1484,7 +1485,7 @@ export async function buildApproveTokenTransaction({
   const expirationLedger = latestLedger.sequence + DEFAULT_TOKEN_ALLOWANCE_LEDGER_BUFFER;
 
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1596,7 +1597,7 @@ export async function convertInvoiceToken(
   ];
   const account = await server.getAccount(freelancer);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1673,7 +1674,7 @@ export async function depositPremium(lpAddress: string, amount: bigint) {
   ];
   const account = await server.getAccount(lpAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1705,7 +1706,7 @@ export async function claimInsurance(lpAddress: string, invoiceId: bigint) {
   ];
   const account = await server.getAccount(lpAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1748,7 +1749,7 @@ export async function adminApproveToken(
   ];
   const account = await server.getAccount(adminAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -1784,7 +1785,7 @@ export async function adminRemoveToken(
   const params: xdr.ScVal[] = [Address.fromString(tokenId).toScVal()];
   const account = await server.getAccount(adminAddress);
   const tx = new TransactionBuilder(account, {
-    fee: '10000',
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(

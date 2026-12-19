@@ -10,6 +10,7 @@ import {
   type TransactionPreviewContext,
 } from '@/utils/transactionPattern';
 import { formatTokenAmount } from '@/utils/formatTokenAmount';
+import { formatStroopsAsXlm } from '@/utils/fees';
 import { formatDueDate } from '@/utils/dates';
 import { formatBpsPercent } from '@/utils/locale-number';
 
@@ -217,7 +218,7 @@ export default function TransactionPreviewModal({
                 <div className="flex justify-between text-sm">
                   <span className="text-on-surface-variant">{t('moneyFlows.preview.fee')}</span>
                   <span translate="no" className="font-mono text-xs text-on-surface">
-                    {decoded.fee} stroops
+                    {formatStroopsAsXlm(decoded.fee, locale)} ({decoded.fee} stroops)
                   </span>
                 </div>
               </div>

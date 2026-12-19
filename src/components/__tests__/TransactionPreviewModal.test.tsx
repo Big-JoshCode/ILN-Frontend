@@ -40,7 +40,7 @@ describe('TransactionPreviewModal', () => {
     expect(screen.getByText('fund_invoice')).toBeInTheDocument();
     expect(screen.getByText('Source Account:')).toBeInTheDocument();
     expect(screen.getByText('Transaction Fee:')).toBeInTheDocument();
-    expect(screen.getByText('100 stroops')).toBeInTheDocument();
+    expect(screen.getByText('0.00001 XLM (100 stroops)')).toBeInTheDocument();
     expect(screen.getByText('1 Operation')).toBeInTheDocument();
   });
 
