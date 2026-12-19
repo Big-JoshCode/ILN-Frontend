@@ -1,3 +1,5 @@
+import i18n from '@/i18n';
+
 export const APPEAL_WINDOW_LEDGERS = 17280;
 
 /**
@@ -34,12 +36,18 @@ export async function hashEvidence(text: string): Promise<string> {
   return `local-${Math.abs(hash).toString(16).padStart(8, '0')}`;
 }
 
-export function formatLedgerWindow(ledgersRemaining: number): string {
+export function formatLedgerWindow(ledgersRemaining: number, locale = 'en-US'): string {
   const safeLedgers = Math.max(0, Math.floor(ledgersRemaining));
   const minutes = Math.round((safeLedgers * 5) / 60);
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
+  const duration = i18n.getFixedT(locale)(
+    days > 0 ? 'moneyFlows.payer.durationDaysHours' : 'moneyFlows.payer.durationHours',
+    { days, hours }
+  );
 
-  if (days > 0) return `${safeLedgers.toLocaleString()} ledgers (${days}d ${hours}h)`;
-  return `${safeLedgers.toLocaleString()} ledgers (${hours}h)`;
+  return i18n.getFixedT(locale)('moneyFlows.payer.ledgerWindow', {
+    ledgers: safeLedgers.toLocaleString(locale),
+    duration,
+  });
 }

@@ -918,7 +918,7 @@ export async function fundInvoice(
     Address.fromString(funder).toScVal(),
     nativeToScVal(invoice_id, { type: 'u64' }),
     nativeToScVal(requiredFunding, { type: 'i128' }),
-    nativeToScVal(options.requireOracleVerification ?? false),
+    xdr.ScVal.scvBool(options.requireOracleVerification ?? false),
   ];
 
   const account = await server.getAccount(funder);

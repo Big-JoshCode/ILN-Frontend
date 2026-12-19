@@ -1,5 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk';
 import { toUnixTimestamp } from '@/utils/dates';
+import { formatExactDecimal } from '@/utils/locale-number';
 import { getTokenInputDecimals } from '@/utils/token-amount-input';
 
 export { getMinimumDueDate, toUnixTimestamp } from '@/utils/dates';
@@ -62,8 +63,7 @@ export function formatAmountFromUnits(value: bigint, decimals = 7, locale = 'en-
   const whole = absoluteValue / unitBase;
   const fraction = absoluteValue % unitBase;
   const formattedFraction = fraction.toString().padStart(decimals, '0').replace(/0+$/, '');
-  const formattedWhole = new Intl.NumberFormat(locale).format(Number(whole));
-  const amount = formattedFraction ? `${formattedWhole}.${formattedFraction}` : formattedWhole;
+  const amount = formatExactDecimal(whole, formattedFraction, locale);
 
   return `${negative ? '-' : ''}${amount}`;
 }

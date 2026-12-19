@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
 import { useWallet } from '@/context/WalletContext';
 import { formatAddress } from '@/utils/format';
 
@@ -164,6 +165,7 @@ export default function LPOnboardingModal({
   onGoToMarketplace,
 }: LPOnboardingModalProps) {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const titleId = useId();
 
   useEffect(() => {
     if (isOpen) {
@@ -180,7 +182,11 @@ export default function LPOnboardingModal({
   const progressPercent = ((currentStepIndex + 1) / STEPS.length) * 100;
 
   return (
-    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-4">
+    <Dialog
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/50 p-4"
+    >
       <div className="relative w-full max-w-2xl rounded-[32px] border border-outline-variant/20 bg-surface-container-lowest p-8 text-left shadow-2xl">
         <button
           type="button"
@@ -195,7 +201,7 @@ export default function LPOnboardingModal({
           <p className="text-xs font-semibold uppercase tracking-[0.3em] text-on-surface-variant">
             LP onboarding
           </p>
-          <h2 className="mt-3 font-headline text-3xl text-on-surface">
+          <h2 id={titleId} className="mt-3 font-headline text-3xl text-on-surface">
             Get started as a liquidity provider
           </h2>
           <p className="mt-3 text-sm leading-6 text-on-surface-variant">
@@ -303,6 +309,6 @@ export default function LPOnboardingModal({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

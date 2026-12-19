@@ -1,4 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, type ReactNode } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { DecodedTransaction } from '@/utils/decodeTransaction';
 import {
   findTransactionPatternMismatches,
@@ -8,6 +10,8 @@ import {
   type TransactionPreviewContext,
 } from '@/utils/transactionPattern';
 import { formatTokenAmount } from '@/utils/formatTokenAmount';
+import { formatDueDate } from '@/utils/dates';
+import { formatBpsPercent } from '@/utils/locale-number';
 
 interface TransactionPreviewModalProps {
   decoded: DecodedTransaction | null;
@@ -23,32 +27,41 @@ function truncateAddress(addr: string): string {
   return `${addr.slice(0, 8)}...${addr.slice(-6)}`;
 }
 
-function truncateValue(val: string): string {
-  if (val.length <= 40) return val;
-  return `${val.slice(0, 30)}...(${val.length} chars)`;
+/** A technical value: browser translation must leave it intact. */
+function technical(value: string): ReactNode {
+  return <span translate="no">{value}</span>;
 }
 
-function formatUtcTimestamp(value: string): string {
+function truncateValue(val: string, t: TFunction): ReactNode {
+  if (val.length <= 40) return technical(val);
+  return technical(
+    t('moneyFlows.preview.truncated', { value: val.slice(0, 30), count: val.length })
+  );
+}
+
+function formatUtcTimestamp(value: string, locale?: string): string {
   const timestamp = Number(value);
-  if (!Number.isFinite(timestamp)) return value;
-
-  const date = new Date(timestamp * 1000);
-  if (Number.isNaN(date.getTime())) return value;
-  return `${date.toISOString().slice(0, 10)} UTC`;
+  if (!Number.isFinite(timestamp) || Number.isNaN(new Date(timestamp * 1000).getTime())) {
+    return value;
+  }
+  // A named month cannot be misread as day/month in any locale.
+  return formatDueDate(timestamp, locale, { dateStyle: 'medium' });
 }
 
-function formatBps(value: string): string {
+function formatBps(value: string, locale: string): string {
   const basisPoints = Number(value);
   if (!Number.isFinite(basisPoints)) return value;
-  return `${(basisPoints / 100).toFixed(2)}% (${value} bps)`;
+  return `${formatBpsPercent(basisPoints, locale)} (${value} bps)`;
 }
 
 function formatArgumentValue(
   value: string,
   schema: TransactionArgumentSchema | undefined,
-  previewContext?: TransactionPreviewContext
-): string {
-  if (!schema) return truncateValue(value);
+  previewContext: TransactionPreviewContext | undefined,
+  t: TFunction,
+  locale = 'en'
+): ReactNode {
+  if (!schema) return truncateValue(value, t);
 
   switch (schema.kind) {
     case 'account':
@@ -56,30 +69,33 @@ function formatArgumentValue(
         previewContext?.walletAddress &&
         value.toLowerCase() === previewContext.walletAddress.toLowerCase()
       ) {
-        return `you (${truncateAddress(value)})`;
+        return technical(t('moneyFlows.preview.you', { address: truncateAddress(value) }));
       }
-      return truncateAddress(value);
+      return technical(truncateAddress(value));
     case 'invoiceId':
-      return `#${value}`;
+      return technical(`#${value}`);
     case 'tokenAmount':
       try {
-        return formatTokenAmount(
-          BigInt(value),
-          previewContext?.invoiceToken ?? { symbol: 'USDC', decimals: 6 }
+        return technical(
+          formatTokenAmount(
+            BigInt(value),
+            previewContext?.invoiceToken ?? { symbol: 'USDC', decimals: 6 },
+            locale
+          )
         );
       } catch {
-        return truncateValue(value);
+        return truncateValue(value, t);
       }
     case 'bps':
-      return formatBps(value);
+      return technical(formatBps(value, locale));
     case 'timestamp':
-      return formatUtcTimestamp(value);
+      return technical(formatUtcTimestamp(value, locale));
     case 'hash':
     case 'text':
     case 'number':
     case 'boolean':
     case 'other':
-      return truncateValue(value);
+      return truncateValue(value, t);
   }
 }
 
@@ -91,6 +107,8 @@ export default function TransactionPreviewModal({
   onConfirm,
   onCancel,
 }: TransactionPreviewModalProps) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -122,16 +140,13 @@ export default function TransactionPreviewModal({
         className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-outline-variant/20 bg-surface-container-lowest shadow-2xl"
       >
         <div className="sticky top-0 flex items-center justify-between border-b border-outline-variant/10 bg-surface-container-lowest px-6 py-4 z-10">
-          <h3
-            id="tx-preview-title"
-            className="flex items-center gap-2 text-lg font-bold"
-          >
+          <h3 id="tx-preview-title" className="flex items-center gap-2 text-lg font-bold">
             <span className="material-symbols-outlined text-amber-500">visibility</span>
-            Transaction Preview
+            {t('moneyFlows.preview.title')}
           </h3>
           <button
             onClick={onCancel}
-            aria-label="Cancel transaction"
+            aria-label={t('moneyFlows.preview.cancelTransaction')}
             className="p-2 hover:bg-surface-variant/20 rounded-full text-on-surface-variant"
           >
             <span className="material-symbols-outlined">close</span>
@@ -147,15 +162,24 @@ export default function TransactionPreviewModal({
               <span className="material-symbols-outlined text-error mt-0.5">warning</span>
               <div>
                 <p className="text-sm font-bold text-on-error-container">
-                  Suspicious transaction pattern detected
+                  {t('moneyFlows.preview.suspicious')}
                 </p>
                 <p className="text-xs text-on-error-container mt-1">
-                  This payload does not match the expected {expectedAction} action. Do not sign
-                  unless you understand every difference.
+                  <Trans
+                    i18nKey="moneyFlows.preview.suspiciousBody"
+                    values={{ action: expectedAction }}
+                    components={{ v: <span translate="no" /> }}
+                  />
                 </p>
                 <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-on-error-container">
-                  {patternMismatches.map((mismatch) => (
-                    <li key={mismatch}>{mismatch}</li>
+                  {patternMismatches.map(({ key, values }) => (
+                    <li key={key}>
+                      <Trans
+                        i18nKey={key}
+                        values={values}
+                        components={{ v: <span translate="no" /> }}
+                      />
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -165,10 +189,11 @@ export default function TransactionPreviewModal({
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 flex items-start gap-3">
               <span className="material-symbols-outlined text-amber-600 mt-0.5">warning</span>
               <div>
-                <p className="text-sm font-semibold text-amber-800">Unable to decode transaction</p>
+                <p className="text-sm font-semibold text-amber-800">
+                  {t('moneyFlows.preview.undecodedTitle')}
+                </p>
                 <p className="text-xs text-amber-700 mt-1">
-                  The transaction payload could not be decoded. This may indicate an
-                  unexpected transaction format. Review carefully before signing.
+                  {t('moneyFlows.preview.undecodedBody')}
                 </p>
               </div>
             </div>
@@ -178,14 +203,20 @@ export default function TransactionPreviewModal({
             <>
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
-                  <span className="text-on-surface-variant">Source Account:</span>
-                  <span className="font-mono text-xs text-on-surface" title={decoded.sourceAccount}>
+                  <span className="text-on-surface-variant">
+                    {t('moneyFlows.preview.sourceAccount')}
+                  </span>
+                  <span
+                    translate="no"
+                    className="font-mono text-xs text-on-surface"
+                    title={decoded.sourceAccount}
+                  >
                     {truncateAddress(decoded.sourceAccount)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-on-surface-variant">Transaction Fee:</span>
-                  <span className="font-mono text-xs text-on-surface">
+                  <span className="text-on-surface-variant">{t('moneyFlows.preview.fee')}</span>
+                  <span translate="no" className="font-mono text-xs text-on-surface">
                     {decoded.fee} stroops
                   </span>
                 </div>
@@ -193,7 +224,7 @@ export default function TransactionPreviewModal({
 
               <div className="border-t border-outline-variant/10 pt-4">
                 <h4 className="text-sm font-bold mb-3">
-                  {decoded.operations.length} Operation{decoded.operations.length !== 1 ? 's' : ''}
+                  {t('moneyFlows.preview.operations', { count: decoded.operations.length })}
                 </h4>
 
                 <div className="space-y-4">
@@ -206,15 +237,18 @@ export default function TransactionPreviewModal({
                         <span className="bg-primary/10 text-primary px-2 py-0.5 rounded text-xs font-bold">
                           #{i + 1}
                         </span>
-                        <span className="font-bold text-sm text-on-surface">
+                        <span translate="no" className="font-bold text-sm text-on-surface">
                           {op.functionName}
                         </span>
                       </div>
 
                       {op.contract && (
                         <div className="flex items-start gap-2 text-xs">
-                          <span className="text-on-surface-variant shrink-0">Contract:</span>
+                          <span className="text-on-surface-variant shrink-0">
+                            {t('moneyFlows.preview.contract')}
+                          </span>
                           <span
+                            translate="no"
                             className="font-mono text-on-surface break-all"
                             title={op.contract}
                           >
@@ -226,7 +260,7 @@ export default function TransactionPreviewModal({
                       {op.args.length > 0 && (
                         <div className="space-y-1.5">
                           <span className="text-xs font-semibold text-on-surface-variant">
-                            Arguments:
+                            {t('moneyFlows.preview.arguments')}
                           </span>
                           {op.args.map((arg, j) => {
                             const schemas = expectedAction
@@ -236,18 +270,25 @@ export default function TransactionPreviewModal({
                             const displayValue = formatArgumentValue(
                               arg.value,
                               schema,
-                              previewContext
+                              previewContext,
+                              t,
+                              locale
                             );
 
                             return (
-                              <div
-                                key={j}
-                                className="flex items-start gap-2 pl-2 text-xs"
-                              >
+                              <div key={j} className="flex items-start gap-2 pl-2 text-xs">
                                 <span className="text-on-surface-variant shrink-0 min-w-[40px]">
-                                  {schema?.name ?? arg.name}:
+                                  {schema ? (
+                                    t(`moneyFlows.preview.args.${schema.name}`)
+                                  ) : (
+                                    <span translate="no">{arg.name}</span>
+                                  )}
+                                  :
                                 </span>
-                                <span className="text-on-surface-variant shrink-0 bg-surface-variant/50 px-1 rounded">
+                                <span
+                                  translate="no"
+                                  className="text-on-surface-variant shrink-0 bg-surface-variant/50 px-1 rounded"
+                                >
                                   {arg.type}
                                 </span>
                                 <details className="min-w-0">
@@ -255,7 +296,8 @@ export default function TransactionPreviewModal({
                                     {displayValue}
                                   </summary>
                                   <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10px] text-on-surface-variant">
-                                    Raw: {arg.value}
+                                    {t('moneyFlows.preview.raw')}{' '}
+                                    <span translate="no">{arg.value}</span>
                                   </pre>
                                 </details>
                               </div>
@@ -273,10 +315,13 @@ export default function TransactionPreviewModal({
           <div className="border-t border-outline-variant/10 pt-4">
             <details className="group">
               <summary className="cursor-pointer text-xs text-on-surface-variant hover:text-on-surface transition-colors">
-                View raw XDR (advanced)
+                {t('moneyFlows.preview.rawXdr')}
               </summary>
               <div className="mt-2 rounded-lg bg-surface-container-low p-3 overflow-x-auto">
-                <pre className="text-[10px] font-mono text-on-surface-variant whitespace-pre-wrap break-all">
+                <pre
+                  translate="no"
+                  className="text-[10px] font-mono text-on-surface-variant whitespace-pre-wrap break-all"
+                >
                   {rawXdr}
                 </pre>
               </div>
@@ -285,9 +330,10 @@ export default function TransactionPreviewModal({
 
           <div className="rounded-xl border border-outline-variant/10 bg-surface-container-low px-4 py-3">
             <p className="text-xs text-on-surface-variant">
-              <span className="font-semibold text-on-surface">Security notice:</span> This preview
-              decodes the actual transaction payload. If anything looks unexpected, click Cancel.
-              Never sign a transaction you don&apos;t recognize.
+              <span className="font-semibold text-on-surface">
+                {t('moneyFlows.preview.securityLabel')}
+              </span>{' '}
+              {t('moneyFlows.preview.securityBody')}
             </p>
           </div>
         </div>
@@ -297,7 +343,7 @@ export default function TransactionPreviewModal({
             onClick={onCancel}
             className="rounded-xl px-5 py-2.5 text-sm font-bold text-on-surface-variant transition-colors hover:bg-surface-variant/50"
           >
-            Cancel
+            {t('moneyFlows.common.cancel')}
           </button>
           <button
             ref={confirmBtnRef}
@@ -305,7 +351,7 @@ export default function TransactionPreviewModal({
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-bold text-on-primary transition-colors hover:bg-primary/90"
           >
             <span className="material-symbols-outlined text-[18px]">check</span>
-            Sign Transaction
+            {t('moneyFlows.preview.sign')}
           </button>
         </div>
       </div>

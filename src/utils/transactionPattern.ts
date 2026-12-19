@@ -39,6 +39,11 @@ export interface TransactionPreviewContext {
   invoiceToken?: TokenConfig;
 }
 
+export interface TransactionMismatch {
+  key: `moneyFlows.preview.mismatch.${string}`;
+  values?: Record<string, string | number>;
+}
+
 interface TransactionShape {
   argumentTypeVariants: string[][];
   argumentSchemas: TransactionArgumentSchema[][];
@@ -223,10 +228,10 @@ export function getTransactionArgumentSchemas(
 }
 
 /**
- * Returns human-readable discrepancies between the UI action and the decoded XDR (#1291).
+ * Returns translatable discrepancies between the UI action and the decoded XDR (#1291).
  *
  * Behavior & invariants:
- * - Advisory & non-blocking: returns `string[]` warnings for `TransactionPreviewModal`
+ * - Advisory & non-blocking: returns warnings (translation key and values) for `TransactionPreviewModal`
  *   to display; never mutates state or silently blocks legitimate repeated actions.
  * - Non-bypassable shape lookup: uses `Object.prototype.hasOwnProperty` so prototype
  *   keys cannot resolve to an undefined shape or throw.
@@ -239,34 +244,41 @@ export function getTransactionArgumentSchemas(
 export function findTransactionPatternMismatches(
   decoded: DecodedTransaction | null,
   expectedAction?: ExpectedTransactionAction
-): string[] {
+): TransactionMismatch[] {
   if (!expectedAction) return [];
-  if (!decoded) return ['The transaction could not be decoded.'];
+  if (!decoded) return [{ key: 'moneyFlows.preview.mismatch.notDecoded' }];
 
   if (!Object.prototype.hasOwnProperty.call(EXPECTED_TRANSACTION_SHAPES, expectedAction)) {
-    return [`Unrecognized expected transaction action "${String(expectedAction)}".`];
+    return [
+      {
+        key: 'moneyFlows.preview.mismatch.unknownAction',
+        values: { action: String(expectedAction) },
+      },
+    ];
   }
 
   const expected = EXPECTED_TRANSACTION_SHAPES[expectedAction];
-  const mismatches: string[] = [];
+  const mismatches: TransactionMismatch[] = [];
 
   if (decoded.operations.length !== 1) {
-    mismatches.push(
-      `Expected one ${expected.functionName} operation, but found ${decoded.operations.length} operations.`
-    );
+    mismatches.push({
+      key: 'moneyFlows.preview.mismatch.operationCount',
+      values: { expected: expected.functionName, found: decoded.operations.length },
+    });
   }
 
   const operation = decoded.operations[0];
   if (!operation) return mismatches;
 
   if (!operation.contract) {
-    mismatches.push('Expected a contract invocation, but no target contract address was decoded.');
+    mismatches.push({ key: 'moneyFlows.preview.mismatch.noContract' });
   }
 
   if (operation.functionName !== expected.functionName) {
-    mismatches.push(
-      `Expected ${expected.functionName}, but the payload calls ${operation.functionName}.`
-    );
+    mismatches.push({
+      key: 'moneyFlows.preview.mismatch.wrongFunction',
+      values: { expected: expected.functionName, actual: operation.functionName },
+    });
   }
 
   const actualArgumentTypes = operation.args.map((argument) => argument.type);
@@ -276,11 +288,13 @@ export function findTransactionPatternMismatches(
       actualArgumentTypes.every((type, index) => type === argumentTypes[index])
   );
   if (!shapeMatches) {
-    mismatches.push(
-      `Expected arguments matching (${expected.argumentTypeVariants
-        .map((argumentTypes) => argumentTypes.join(', '))
-        .join(') or (')}), but found (${actualArgumentTypes.join(', ')}).`
-    );
+    mismatches.push({
+      key: 'moneyFlows.preview.mismatch.wrongArguments',
+      values: {
+        expected: expected.argumentTypeVariants.map((types) => types.join(', ')).join(') | ('),
+        actual: actualArgumentTypes.join(', '),
+      },
+    });
   }
 
   return mismatches;

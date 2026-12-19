@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import i18n from '@/i18n';
 import type { DecodedTransaction } from '../decodeTransaction';
 import {
-  findTransactionPatternMismatches,
+  findTransactionPatternMismatches as findMismatches,
   getTransactionArgumentSchemas,
   type ExpectedTransactionAction,
 } from '../transactionPattern';
@@ -24,6 +25,13 @@ const fundTransaction: DecodedTransaction = {
     },
   ],
 };
+
+/** The English copy the preview renders, without its `<v>` markup. */
+function findTransactionPatternMismatches(...args: Parameters<typeof findMismatches>): string[] {
+  return findMismatches(...args).map(({ key, values }) =>
+    i18n.t(key, values).replace(/<\/?v>/g, '')
+  );
+}
 
 describe('findTransactionPatternMismatches', () => {
   it.each([

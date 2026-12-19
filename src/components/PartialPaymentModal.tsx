@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Invoice, TokenMetadata } from '@/utils/soroban';
 import { formatTokenAmount } from '@/utils/format';
 import { parseAmountToUnits } from '@/utils/invoiceSubmission';
@@ -65,13 +66,15 @@ export default function PartialPaymentModal({
   onConfirm,
   submitting,
 }: PartialPaymentModalProps) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const [amountInput, setAmountInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [txStatus, setTxStatus] = useState<PaymentTxStatus>('idle');
   const [reconciliation, setReconciliation] = useState<ReconciliationSnapshot | null>(null);
 
   const decimals = token?.decimals ?? 7;
-  const tokenSymbol = token?.symbol || 'tokens';
+  const tokenSymbol = token?.symbol || t('moneyFlows.partial.tokens');
 
   const amountPaid = invoice.amount_paid ?? 0n;
   const remainingBalance = invoice.amount > amountPaid ? invoice.amount - amountPaid : 0n;
@@ -118,23 +121,23 @@ export default function PartialPaymentModal({
     setError(null);
 
     if (remainingBalance === 0n) {
-      setError('This invoice has no remaining obligation.');
+      setError(t('moneyFlows.partial.noObligation'));
       return;
     }
 
     if (isInvalidFormat) {
-      setError(`Please enter a valid amount with up to ${decimals} decimal places.`);
+      setError(t('moneyFlows.partial.invalidFormat', { decimals }));
       return;
     }
 
     if (!amountInput.trim() || amountToPayInUnits <= 0n) {
-      setError('Please enter an amount greater than 0');
+      setError(t('moneyFlows.partial.zeroAmount'));
       return;
     }
 
     if (amountToPayInUnits > remainingBalance) {
-      const maxAmount = formatTokenAmount(remainingBalance, token);
-      setError(`Amount exceeds remaining balance. Maximum: ${maxAmount}`);
+      const maxAmount = formatTokenAmount(remainingBalance, token, locale);
+      setError(t('moneyFlows.partial.exceeds', { amount: maxAmount }));
       return;
     }
 
@@ -151,9 +154,7 @@ export default function PartialPaymentModal({
       setAmountInput('');
     } catch (err: unknown) {
       const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Payment failed. Please try again.';
+        err instanceof Error && err.message ? err.message : t('moneyFlows.partial.failed');
       setTxStatus('error');
       setError(message);
     }
@@ -161,17 +162,17 @@ export default function PartialPaymentModal({
 
   if (!isOpen) return null;
 
-  const formattedPaid = formatTokenAmount(amountPaid, token);
-  const formattedTotal = formatTokenAmount(invoice.amount, token);
-  const formattedRemaining = formatTokenAmount(remainingBalance, token);
+  const formattedPaid = formatTokenAmount(amountPaid, token, locale);
+  const formattedTotal = formatTokenAmount(invoice.amount, token, locale);
+  const formattedRemaining = formatTokenAmount(remainingBalance, token, locale);
   const isBusy = submitting || txStatus === 'pending';
 
   const validationError =
     error ??
     (isInvalidFormat
-      ? `Please enter a valid amount with up to ${decimals} decimal places.`
+      ? t('moneyFlows.partial.invalidFormat', { decimals })
       : exceedsRemaining
-        ? `Amount exceeds remaining balance. Maximum: ${formattedRemaining}`
+        ? t('moneyFlows.partial.exceeds', { amount: formattedRemaining })
         : null);
 
   return (
@@ -179,19 +180,21 @@ export default function PartialPaymentModal({
       className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`Make payment for invoice ${invoice.id.toString()}`}
+      aria-label={t('moneyFlows.partial.dialogLabel', { id: invoice.id.toString() })}
     >
       <div className="w-full max-w-lg rounded-2xl border border-outline-variant/20 bg-surface-container-lowest shadow-2xl overflow-hidden">
         {/* ── Header ────────────────────────────────────────────────── */}
         <div className="border-b border-outline-variant/10 p-6 flex justify-between items-center bg-surface-container-low">
           <div>
-            <h2 className="text-xl font-bold">Make Payment</h2>
-            <p className="mt-1 text-sm text-on-surface-variant">Invoice #{invoice.id.toString()}</p>
+            <h2 className="text-xl font-bold">{t('moneyFlows.partial.title')}</h2>
+            <p className="mt-1 text-sm text-on-surface-variant">
+              {t('moneyFlows.common.invoiceNumber', { id: invoice.id.toString() })}
+            </p>
           </div>
           <button
             onClick={onClose}
             disabled={isBusy}
-            aria-label="Close payment modal"
+            aria-label={t('moneyFlows.partial.close')}
             className="text-on-surface-variant hover:text-on-surface disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span className="material-symbols-outlined">close</span>
@@ -203,7 +206,9 @@ export default function PartialPaymentModal({
           {/* Progress Bar */}
           <div className="space-y-2">
             <div className="flex justify-between items-center">
-              <label className="text-sm font-bold text-on-surface">Payment Progress</label>
+              <label className="text-sm font-bold text-on-surface">
+                {t('moneyFlows.partial.progress')}
+              </label>
               <span className="text-xs font-medium text-on-surface-variant">
                 {formattedPaid} / {formattedTotal}
               </span>
@@ -214,13 +219,18 @@ export default function PartialPaymentModal({
                 style={{ width: `${paymentProgress}%` }}
               />
             </div>
-            <p className="text-xs text-on-surface-variant">Remaining: {formattedRemaining}</p>
+            <p className="text-xs text-on-surface-variant">
+              {t('moneyFlows.partial.remaining', { amount: formattedRemaining })}
+            </p>
           </div>
 
           {/* Amount Input */}
           <div className="space-y-3">
-            <label htmlFor="partial-payment-amount" className="block text-sm font-bold text-on-surface">
-              Payment Amount
+            <label
+              htmlFor="partial-payment-amount"
+              className="block text-sm font-bold text-on-surface"
+            >
+              {t('moneyFlows.partial.amountLabel')}
             </label>
             <div className="relative">
               <input
@@ -253,7 +263,7 @@ export default function PartialPaymentModal({
               disabled={isBusy || remainingBalance === 0n}
               className="w-full text-sm font-bold py-2 px-4 rounded-lg border border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              Pay Full Remaining Amount ({formattedRemaining})
+              {t('moneyFlows.partial.payFull', { amount: formattedRemaining })}
             </button>
           </div>
 
@@ -264,19 +274,20 @@ export default function PartialPaymentModal({
               aria-live="polite"
               className="rounded-xl border border-primary/30 bg-primary/10 p-4 space-y-1 text-sm"
             >
-              <p className="font-bold text-primary">Payment Pending Confirmation</p>
+              <p className="font-bold text-primary">{t('moneyFlows.partial.pendingTitle')}</p>
               <p className="text-on-surface-variant">
-                Submitting:{' '}
+                {t('moneyFlows.partial.submittingLabel')}{' '}
                 <span className="font-semibold text-on-surface">
-                  {formatTokenAmount(reconciliation?.amount ?? amountToPayInUnits, token)}
+                  {formatTokenAmount(reconciliation?.amount ?? amountToPayInUnits, token, locale)}
                 </span>
               </p>
               <p className="text-on-surface-variant">
-                Expected Remaining Balance:{' '}
+                {t('moneyFlows.partial.expectedRemaining')}{' '}
                 <span className="font-semibold text-on-surface">
                   {formatTokenAmount(
                     reconciliation?.remainingAfter ?? projectedBalanceAfterPayment,
-                    token
+                    token,
+                    locale
                   )}
                 </span>
               </p>
@@ -290,17 +301,17 @@ export default function PartialPaymentModal({
               aria-live="polite"
               className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-1 text-sm"
             >
-              <p className="font-bold text-emerald-700">Payment Confirmed</p>
+              <p className="font-bold text-emerald-700">{t('moneyFlows.partial.confirmedTitle')}</p>
               <p className="text-on-surface-variant">
-                Paid:{' '}
+                {t('moneyFlows.partial.paidLabel')}{' '}
                 <span className="font-semibold text-on-surface">
-                  {formatTokenAmount(reconciliation.amount, token)}
+                  {formatTokenAmount(reconciliation.amount, token, locale)}
                 </span>
               </p>
               <p className="text-on-surface-variant">
-                Remaining Obligation:{' '}
+                {t('moneyFlows.partial.remainingObligation')}{' '}
                 <span className="font-semibold text-on-surface">
-                  {formatTokenAmount(reconciliation.remainingAfter, token)}
+                  {formatTokenAmount(reconciliation.remainingAfter, token, locale)}
                 </span>
               </p>
             </div>
@@ -317,8 +328,10 @@ export default function PartialPaymentModal({
                 <p>{validationError}</p>
                 {txStatus === 'error' && reconciliation && (
                   <p className="text-xs">
-                    Attempted: {formatTokenAmount(reconciliation.amount, token)} · Remaining
-                    obligation unchanged: {formattedRemaining}
+                    {t('moneyFlows.partial.attempted', {
+                      amount: formatTokenAmount(reconciliation.amount, token, locale),
+                      remaining: formattedRemaining,
+                    })}
                   </p>
                 )}
               </div>
@@ -328,17 +341,19 @@ export default function PartialPaymentModal({
           {/* Payment Summary */}
           <div className="rounded-2xl bg-primary/5 border border-primary/10 p-5 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-on-surface-variant">Payment Amount</span>
+              <span className="text-on-surface-variant">{t('moneyFlows.partial.amountLabel')}</span>
               <span className="font-medium">
                 {amountInput.trim() && !isInvalidFormat
-                  ? formatTokenAmount(amountToPayInUnits, token)
+                  ? formatTokenAmount(amountToPayInUnits, token, locale)
                   : `0 ${tokenSymbol}`}
               </span>
             </div>
             <div className="pt-3 border-t border-primary/10 flex justify-between items-end">
-              <span className="text-sm font-bold text-on-surface">New Balance After Payment</span>
+              <span className="text-sm font-bold text-on-surface">
+                {t('moneyFlows.partial.newBalance')}
+              </span>
               <span className="text-lg font-bold text-primary">
-                {formatTokenAmount(projectedBalanceAfterPayment, token)}
+                {formatTokenAmount(projectedBalanceAfterPayment, token, locale)}
               </span>
             </div>
           </div>
@@ -352,7 +367,7 @@ export default function PartialPaymentModal({
             disabled={isBusy}
             className="flex-1 rounded-xl border border-outline-variant/30 bg-surface-container px-6 py-3 font-bold text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-50"
           >
-            Cancel
+            {t('moneyFlows.common.cancel')}
           </button>
           <button
             type="button"
@@ -367,7 +382,7 @@ export default function PartialPaymentModal({
             }
             className="flex-1 rounded-xl bg-emerald-500 px-6 py-3 font-bold text-white shadow-lg hover:bg-emerald-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isBusy ? 'Processing...' : 'Confirm Payment'}
+            {isBusy ? t('moneyFlows.common.processing') : t('moneyFlows.partial.confirm')}
           </button>
         </div>
       </div>

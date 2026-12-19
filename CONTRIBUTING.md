@@ -213,6 +213,29 @@ To ensure consistent caching, loading states, and bundle efficiency across the a
      ```
    - Provide a concise comment documenting why a custom hook in `src/hooks/queries` was not used.
 
+### Contract Arguments: Explicit `ScVal` Types
+
+`nativeToScVal(value)` infers the Soroban type from the JavaScript value, so a
+32-byte hex hash silently becomes a `String` where the contract expects
+`BytesN<32>`. The `iln/explicit-scval-type` lint rule requires an explicit type in
+`src/utils/**`, `src/lib/**` and `src/components/**`:
+
+```ts
+nativeToScVal(invoiceId, { type: 'u64' }); // ok
+xdr.ScVal.scvBool(requireOracle); // ok: constructor states the type
+nativeToScVal(value); // error
+```
+
+Booleans are not exempt: the rule cannot know a variable's type, and
+`xdr.ScVal.scvBool` is just as short.
+
+### Money-Flow Copy Must Be Translated
+
+The funding, payment, dispute, payer and signing-preview screens are covered by
+`i18next/no-literal-string` (see `eslint.config.mjs`). Put copy in both
+`public/locales/en` and `public/locales/es`, and mark addresses, hashes, XDR and
+function names with `translate="no"`.
+
 ### Type Safety: `as any` Casts
 
 Bare `as any` casts silently defeat TypeScript and were the source of a 60+ instance backlog (see #908, #909, #910, #911). New unjustified casts are blocked by the custom `local/require-as-any-justification` ESLint rule in `eslint.config.mjs` (backed by `eslint-rules/require-as-any-justification.mjs`).

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -30,6 +31,7 @@ export default function MarkPaidButton({
   compact = false,
   invoiceToken,
 }: MarkPaidButtonProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const { execute, signingModal } = useTransaction();
@@ -52,8 +54,8 @@ export default function MarkPaidButton({
     setIsPaying(true);
     const toastId = addToast({
       type: 'pending',
-      title: `Marking invoice #${invoice.id.toString()} as paid...`,
-      message: 'Confirm the transaction in your wallet.',
+      title: t('moneyFlows.markPaid.pending', { id: invoice.id.toString() }),
+      message: t('moneyFlows.common.confirmInWallet'),
     });
 
     try {
@@ -61,24 +63,24 @@ export default function MarkPaidButton({
       const txHash = await execute(tx, {
         expectedAction: 'mark_paid',
         invoiceToken,
-        title: 'Mark invoice paid',
+        title: t('moneyFlows.markPaid.action'),
       });
 
-      if (!txHash) throw new Error('Transaction was not submitted.');
+      if (!txHash) throw new Error(t('moneyFlows.common.notSubmitted'));
 
       onPaid?.({ ...invoice, status: 'Paid' });
       updateToast(toastId, {
         type: 'success',
-        title: 'Invoice marked as paid',
-        message: `Invoice #${invoice.id.toString()} is now settled.`,
+        title: t('moneyFlows.markPaid.successTitle'),
+        message: t('moneyFlows.markPaid.successMessage', { id: invoice.id.toString() }),
         txHash,
       });
       setOpen(false);
     } catch (error) {
       updateToast(toastId, {
         type: 'error',
-        title: 'Could not mark as paid',
-        message: error instanceof Error ? error.message : 'The invoice could not be settled.',
+        title: t('moneyFlows.markPaid.failedTitle'),
+        message: error instanceof Error ? error.message : t('moneyFlows.markPaid.failedMessage'),
       });
     } finally {
       setIsPaying(false);
@@ -98,7 +100,7 @@ export default function MarkPaidButton({
         }
       >
         <span className="material-symbols-outlined text-[18px]">paid</span>
-        Mark Paid
+        {t('moneyFlows.markPaid.trigger')}
       </button>
 
       {open ? (
@@ -118,13 +120,13 @@ export default function MarkPaidButton({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   paid
                 </span>
-                Mark Invoice as Paid
+                {t('moneyFlows.markPaid.title')}
               </h3>
             </div>
             <div className="space-y-3 p-6 text-sm text-on-surface-variant">
-              <p>Confirm that this invoice has been settled. This records the payment on-chain.</p>
+              <p>{t('moneyFlows.markPaid.description')}</p>
               <p className="rounded-lg bg-surface-container-low px-3 py-2 font-mono text-on-surface">
-                Invoice #{invoice.id.toString()}
+                {t('moneyFlows.common.invoiceNumber', { id: invoice.id.toString() })}
               </p>
             </div>
             <div className="flex justify-end gap-3 border-t border-outline-variant/10 bg-surface-container-low p-4">
@@ -134,7 +136,7 @@ export default function MarkPaidButton({
                 disabled={isPaying}
                 className="rounded-lg px-4 py-2 text-sm font-bold text-on-surface-variant transition-colors hover:bg-surface-variant/50 disabled:opacity-50"
               >
-                Go back
+                {t('moneyFlows.common.goBack')}
               </button>
               <button
                 type="button"
@@ -142,7 +144,7 @@ export default function MarkPaidButton({
                 disabled={isPaying}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-bold text-on-primary transition-colors hover:bg-primary/90 disabled:opacity-50"
               >
-                {isPaying ? 'Submitting...' : 'Confirm Payment'}
+                {isPaying ? t('moneyFlows.common.submitting') : t('moneyFlows.markPaid.confirm')}
               </button>
             </div>
           </div>

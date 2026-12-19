@@ -2,6 +2,7 @@
 import storybook from 'eslint-plugin-storybook';
 import prettier from 'eslint-plugin-prettier';
 import prettierConfig from 'eslint-config-prettier';
+import i18next from 'eslint-plugin-i18next';
 
 import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
@@ -9,6 +10,7 @@ import nextTs from 'eslint-config-next/typescript';
 import { requireAsAnyJustification } from './eslint-rules/require-as-any-justification.mjs';
 import { noUncontrolledDefaultValue } from './eslint-rules/no-uncontrolled-defaultvalue.mjs';
 import { noSyntheticDataGenerator } from './eslint-rules/no-synthetic-data-generator.mjs';
+import { explicitScValType } from './eslint-rules/explicit-scval-type.mjs';
 
 const localPlugin = {
   rules: {
@@ -16,6 +18,33 @@ const localPlugin = {
     'no-uncontrolled-defaultvalue': noUncontrolledDefaultValue,
     'no-synthetic-data-generator': noSyntheticDataGenerator,
   },
+};
+
+// Screens where users move money: every user-visible string is translated (#1504).
+const moneyFlowFiles = [
+  'src/components/FundConfirmModal.tsx',
+  'src/components/PartialPaymentModal.tsx',
+  'src/components/MarkPaidButton.tsx',
+  'src/components/DisputeInvoiceModal.tsx',
+  'src/components/TransactionPreviewModal.tsx',
+  'app/pay/\\[id\\]/page.tsx',
+  'app/payer/page.tsx',
+];
+
+const directFetchRestriction = {
+  selector: "CallExpression[callee.name='fetch'], CallExpression[callee.property.name='fetch']",
+  message:
+    'Direct fetch calls inside UI component files are disallowed. Extract data-fetching logic into custom hooks under src/hooks/queries (or src/hooks). See CONTRIBUTING.md for exception procedures.',
+};
+
+// JSX is covered by i18next/no-literal-string; these cover toast and error copy.
+const untranslatedCopyRestriction = {
+  selector: [
+    'Property[key.name=/^(title|message|successTitle|successMessage|pendingMessage)$/] > :matches(Literal[value=/[A-Za-z]/], TemplateLiteral)',
+    'CallExpression[callee.name=/Error$/] > :matches(Literal[value=/[A-Za-z]/], TemplateLiteral)',
+    "NewExpression[callee.name='Error'] > :matches(Literal[value=/[A-Za-z]/], TemplateLiteral)",
+  ].join(', '),
+  message: 'User-visible copy must come from the locale files: use t().',
 };
 
 const eslintConfig = defineConfig([
@@ -162,16 +191,40 @@ const eslintConfig = defineConfig([
           ],
         },
       ],
-      'no-restricted-syntax': [
+      'no-restricted-syntax': ['error', directFetchRestriction],
+    },
+  },
+  {
+    files: moneyFlowFiles,
+    plugins: { i18next },
+    rules: {
+      'i18next/no-literal-string': [
         'error',
         {
-          selector:
-            "CallExpression[callee.name='fetch'], CallExpression[callee.property.name='fetch']",
-          message:
-            'Direct fetch calls inside UI component files are disallowed. Extract data-fetching logic into custom hooks under src/hooks/queries (or src/hooks). See CONTRIBUTING.md for exception procedures.',
+          mode: 'jsx-only',
+          'jsx-attributes': {
+            include: ['^aria-label$', '^placeholder$', '^title$', '^alt$', '^label$', '^hint$'],
+          },
+          words: {
+            exclude: [
+              // Punctuation, numbers and symbols.
+              '[^A-Za-z]+',
+              // Material Symbols icon names.
+              'account_balance_wallet|check|check_circle|close|error|error_outline|expand_less|expand_more|info|paid|receipt_long|refresh|visibility|warning',
+              // Technical values that stay untranslated.
+              'USDC|stroops|bps|evidence_hash:',
+            ],
+          },
         },
       ],
+      'no-restricted-syntax': ['error', directFetchRestriction, untranslatedCopyRestriction],
     },
+  },
+  {
+    files: ['src/utils/**/*.{ts,tsx}', 'src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**', '**/*.test.*'],
+    plugins: { iln: { rules: { 'explicit-scval-type': explicitScValType } } },
+    rules: { 'iln/explicit-scval-type': 'error' },
   },
   ...storybook.configs['flat/recommended'],
 ]);

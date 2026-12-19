@@ -315,5 +315,694 @@
       "zeroFeeBadge": "0% COMISI?N",
       "feeTooltip": "Esta comisi?n financia el desarrollo del protocolo ILN y la tesorer?a"
     }
+  },
+  "moneyFlows": {
+    "common": {
+      "invoiceNumber": "Factura #{{id}}",
+      "cancel": "Cancelar",
+      "close": "Cerrar ventana",
+      "goBack": "Volver",
+      "processing": "Procesando...",
+      "submitting": "Enviando...",
+      "waitingSignature": "Esperando la firma de la billetera...",
+      "unknownError": "Error desconocido",
+      "invoiceChanged": "La factura cambió",
+      "confirmInWallet": "Confirma la transacción en tu billetera.",
+      "notSubmitted": "La transacción no se envió.",
+      "token": "token"
+    },
+    "fund": {
+      "title": "Financiar factura #{{id}}",
+      "stepApprove": "Aprobar",
+      "stepFund": "Financiar",
+      "allowanceSufficient": "Autorización suficiente",
+      "tokenLabel": "Token de financiación",
+      "tokenHint": "La financiación debe usar la moneda de la factura.",
+      "currencyMismatchShort": "Moneda no coincidente",
+      "currencyMismatch": "Moneda no coincidente",
+      "anotherToken": "otro token",
+      "requiredToken": "el token requerido",
+      "mismatchWarning": "Esta factura está denominada en <b>{{symbol}}</b>. Debes financiarla con <b>{{required}}</b>.",
+      "stepCount": "{{step}} de 2",
+      "approveToken": "Aprobar {{symbol}}",
+      "checkingAllowance": "Comprobando la autorización actual...",
+      "authorising": "Autorizas a ILN a gastar {{amount}} de tu billetera. Es una aprobación única.",
+      "faqQuestion": "¿Por qué tengo que hacer esto?",
+      "faqAnswer": "Los contratos inteligentes no pueden retirar fondos de tu billetera automáticamente. Primero debes generar una transacción de aprobación que permita al contrato de ILN transferir la cantidad exacta de USDC que requiere esta factura.",
+      "approving": "Aprobando... (revisa la extensión Freighter)",
+      "approvingTitle": "Aprobando {{symbol}}...",
+      "approvedTitle": "{{symbol}} aprobado",
+      "approvedMessage": "Autorización actualizada para {{amount}}.",
+      "fundInvoice": "Financiar factura",
+      "review": "Revisa el flujo del dinero y autoriza la transacción de financiación.",
+      "selectedToken": "Token seleccionado:",
+      "unknownToken": "Desconocido",
+      "zeroFee": "0 % de comisión del protocolo",
+      "youSend": "Enviarás:",
+      "freelancerReceives": "El freelancer recibe de inmediato:",
+      "youReceive": "Recibes al liquidarse:",
+      "yourYield": "Tu rendimiento (descuento):",
+      "protocolFee": "Comisión del protocolo ({{bps}} pb):",
+      "protocolFeeTooltip": "Esta comisión financia el desarrollo del protocolo ILN y la tesorería",
+      "daysUntilDue": "Días hasta el vencimiento:",
+      "days_one": "{{count}} día",
+      "days_other": "{{count}} días",
+      "payerReputation": "Reputación del pagador:",
+      "funding": "Financiando factura...",
+      "fundedTitle": "¡Factura financiada correctamente!",
+      "fundedMessage": "Tu transacción de financiación está confirmada.",
+      "allowanceFailed": "No se pudo consultar la autorización del token.",
+      "verifyFailed": "No se pudo verificar el estado de la factura."
+    },
+    "pay": {
+      "documentTitle": "Factura #{{id}}",
+      "loadFailed": "No se pudieron cargar los datos de la factura.",
+      "notFound": "Factura no encontrada",
+      "preparing": "Preparando el pago...",
+      "signInFreighter": "Firma la transacción en Freighter.",
+      "prepared": "Transacción preparada. Firmando...",
+      "successTitle": "Pago realizado",
+      "successMessage": "Tu pago se ha procesado en la cadena.",
+      "failedTitle": "El pago falló",
+      "unexpected": "Se produjo un error inesperado durante el pago.",
+      "eyebrow": "Liquidar factura · {{network}}",
+      "heading": "Liquidar factura #{{id}}",
+      "settledTitle": "Factura liquidada",
+      "settledMessage": "Esta factura se ha pagado por completo y liquidado en la cadena.",
+      "mismatchTitle": "La dirección no coincide",
+      "mismatchMessage": "Esta factura no está asignada a la dirección de tu billetera actual.",
+      "summary": "Resumen de la factura",
+      "amountDue": "Importe a pagar",
+      "dueDate": "Fecha de vencimiento",
+      "freelancer": "Freelancer",
+      "payer": "Pagador",
+      "liquidityProvider": "Proveedor de liquidez",
+      "yourRole": "Tu función",
+      "registeredPayer": "Pagador registrado",
+      "connectAndPay": "Conectar billetera y pagar",
+      "complete": "Liquidación completada",
+      "makePayment": "Realizar pago",
+      "awaitingFunding": "Pendiente de financiación",
+      "restricted": "Solo para el pagador registrado",
+      "disclaimer": "Esta es una página de liquidación directa. Verifica todos los datos antes de continuar."
+    },
+    "partial": {
+      "dialogLabel": "Realizar pago de la factura {{id}}",
+      "tokens": "tokens",
+      "title": "Realizar pago",
+      "close": "Cerrar ventana de pago",
+      "progress": "Progreso del pago",
+      "remaining": "Pendiente: {{amount}}",
+      "amountLabel": "Importe del pago",
+      "payFull": "Pagar todo el importe pendiente ({{amount}})",
+      "noObligation": "Esta factura no tiene ningún importe pendiente.",
+      "invalidFormat": "Introduce un importe válido con un máximo de {{decimals}} decimales.",
+      "zeroAmount": "Introduce un importe mayor que 0",
+      "exceeds": "El importe supera el saldo pendiente. Máximo: {{amount}}",
+      "failed": "El pago falló. Inténtalo de nuevo.",
+      "pendingTitle": "Pago pendiente de confirmación",
+      "submittingLabel": "Enviando:",
+      "expectedRemaining": "Saldo pendiente previsto:",
+      "confirmedTitle": "Pago confirmado",
+      "paidLabel": "Pagado:",
+      "remainingObligation": "Obligación pendiente:",
+      "attempted": "Intentado: {{amount}} · La obligación pendiente no cambió: {{remaining}}",
+      "newBalance": "Nuevo saldo tras el pago",
+      "confirm": "Confirmar pago"
+    },
+    "markPaid": {
+      "trigger": "Marcar pagada",
+      "title": "Marcar factura como pagada",
+      "description": "Confirma que esta factura se ha liquidado. El pago quedará registrado en la cadena.",
+      "confirm": "Confirmar pago",
+      "pending": "Marcando la factura #{{id}} como pagada...",
+      "action": "Marcar factura como pagada",
+      "successTitle": "Factura marcada como pagada",
+      "successMessage": "La factura #{{id}} ya está liquidada.",
+      "failedTitle": "No se pudo marcar como pagada",
+      "failedMessage": "No se pudo liquidar la factura."
+    },
+    "dispute": {
+      "heading": "Abrir disputa — Factura #{{id}}",
+      "howTitle": "Cómo funcionan las disputas",
+      "howBody": "Describe abajo el problema con esta factura. Tu descripción se cifrará con un hash (SHA-256) y se registrará en la cadena como prueba. <b>Guarda tu texto</b>: tendrás que compartirlo con la gobernanza para resolver la disputa.",
+      "evidenceLabel": "Descripción de las pruebas",
+      "placeholder": "Explica por qué disputas esta factura...",
+      "hashLabel": "Hash de las pruebas:",
+      "hashPending": "se calculará al enviar",
+      "hashEmpty": "introduce las pruebas arriba",
+      "submit": "Enviar disputa",
+      "pending": "Enviando disputa...",
+      "action": "Disputar factura",
+      "successTitle": "Disputa enviada",
+      "successMessage": "La factura #{{id}} está ahora en disputa.",
+      "failedTitle": "La disputa falló"
+    },
+    "payer": {
+      "eyebrow": "Panel del pagador",
+      "title": "Bandeja de facturas",
+      "subtitle": "Sigue las facturas dirigidas a tu billetera, liquida las financiadas, consulta disputas y apela moras.",
+      "refresh": "Actualizar",
+      "connect": "Conectar billetera",
+      "addressed": "Facturas dirigidas a ti",
+      "outstandingTotal": "Total pendiente por token",
+      "loading": "Cargando facturas...",
+      "loadFailed": "No se pudieron cargar las facturas del pagador",
+      "emptyConnect": "Conecta tu billetera para ver las facturas",
+      "empty": {
+        "Outstanding": "No hay facturas por pagar",
+        "Settled": "No hay facturas liquidadas",
+        "Pending": "No hay facturas pendientes",
+        "Disputed": "No hay facturas en disputa"
+      },
+      "tabs": {
+        "Outstanding": "Por pagar",
+        "Settled": "Liquidadas",
+        "Pending": "Pendientes",
+        "Disputed": "En disputa"
+      },
+      "status": {
+        "Pending": "Pendiente",
+        "Funded": "Financiada",
+        "Paid": "Pagada",
+        "Appealed": "Apelada",
+        "Disputed": "En disputa",
+        "Expired": "Caducada",
+        "Defaulted": "En mora",
+        "Cancelled": "Cancelada",
+        "Overdue": "Vencida"
+      },
+      "columns": {
+        "id": "ID de factura",
+        "freelancer": "Freelancer",
+        "amount": "Importe",
+        "token": "Token",
+        "dueDate": "Vencimiento",
+        "state": "Estado",
+        "action": "Acción"
+      },
+      "reputation": "Reputación: {{score}} %",
+      "timeoutRemaining": "quedan 2 d 8 h",
+      "rulingDismissed": "Resolución: desestimada",
+      "rulingPending": "Resolución pendiente",
+      "rulingResolved": "Resolución: resuelta",
+      "copyEvidence": "Copiar pruebas <v>{{hash}}</v>",
+      "settle": "Liquidar",
+      "settling": "Liquidando...",
+      "settlingTitle": "Liquidando la factura #{{id}}...",
+      "settledTitle": "Factura liquidada",
+      "settleFailed": "La liquidación falló",
+      "rejected": "Transacción rechazada",
+      "governanceVote": "Votación de gobernanza",
+      "appeal": "Apelar mora",
+      "appealDescription": "La factura #{{id}} se apelará con un hash de pruebas generado en tu dispositivo.",
+      "appealWindow": "Plazo de apelación restante:",
+      "evidence": "Pruebas",
+      "evidencePlaceholder": "Resume por qué debe apelarse esta mora",
+      "submitAppeal": "Enviar apelación",
+      "appealing": "Apelando la factura #{{id}}...",
+      "appealed": "Mora apelada",
+      "ledgerWindow": "{{ledgers}} ledgers ({{duration}})",
+      "durationDaysHours": "{{days}} d {{hours}} h",
+      "durationHours": "{{hours}} h"
+    },
+    "preview": {
+      "title": "Vista previa de la transacción",
+      "cancelTransaction": "Cancelar transacción",
+      "suspicious": "Se detectó un patrón de transacción sospechoso",
+      "suspiciousBody": "Este contenido no coincide con la acción esperada <v>{{action}}</v>. No firmes salvo que entiendas cada diferencia.",
+      "undecodedTitle": "No se pudo decodificar la transacción",
+      "undecodedBody": "No se pudo decodificar el contenido de la transacción. Puede indicar un formato inesperado. Revísalo con cuidado antes de firmar.",
+      "sourceAccount": "Cuenta de origen:",
+      "fee": "Comisión de la transacción:",
+      "operations_one": "{{count}} operación",
+      "operations_other": "{{count}} operaciones",
+      "contract": "Contrato:",
+      "arguments": "Argumentos:",
+      "raw": "Sin procesar:",
+      "rawXdr": "Ver XDR sin procesar (avanzado)",
+      "securityLabel": "Aviso de seguridad:",
+      "securityBody": "Esta vista previa decodifica el contenido real de la transacción. Si algo te parece inesperado, pulsa Cancelar. Nunca firmes una transacción que no reconozcas.",
+      "sign": "Firmar transacción",
+      "you": "tú ({{address}})",
+      "truncated": "{{value}}... ({{count}} caracteres)",
+      "mismatch": {
+        "notDecoded": "No se pudo decodificar la transacción.",
+        "unknownAction": "Acción de transacción esperada no reconocida: \"<v>{{action}}</v>\".",
+        "operationCount": "Se esperaba una operación <v>{{expected}}</v>, pero se encontraron {{found}} operaciones.",
+        "noContract": "Se esperaba una invocación de contrato, pero no se decodificó ninguna dirección de destino.",
+        "wrongFunction": "Se esperaba <v>{{expected}}</v>, pero el contenido llama a <v>{{actual}}</v>.",
+        "wrongArguments": "Se esperaban argumentos (<v>{{expected}}</v>), pero se encontraron (<v>{{actual}}</v>)."
+      },
+      "args": {
+        "Invoice ID": "ID de factura",
+        "Evidence hash": "Hash de pruebas",
+        "Reason hash": "Hash del motivo",
+        "Funder": "Financiador",
+        "Owner": "Propietario",
+        "Spender": "Autorizado a gastar",
+        "Allowance": "Autorización",
+        "Expiration": "Caducidad",
+        "Voter": "Votante",
+        "Proposal ID": "ID de propuesta",
+        "Vote choice": "Sentido del voto",
+        "Proposer": "Proponente",
+        "Proposal type": "Tipo de propuesta",
+        "Title": "Título",
+        "Description": "Descripción",
+        "Execution parameters": "Parámetros de ejecución",
+        "Executor": "Ejecutor",
+        "Reason": "Motivo",
+        "Amount": "Importe",
+        "Oracle verification": "Verificación del oráculo",
+        "Paid amount": "Importe pagado",
+        "Freelancer": "Freelancer",
+        "Payer": "Pagador",
+        "Due date": "Vencimiento",
+        "Discount rate": "Tasa de descuento",
+        "Token": "Token",
+        "Referral code": "Código de referido"
+      }
+    }
+  },
+  "contractErrors": {
+    "InvalidDiscountRate": {
+      "title": "Tasa de descuento no válida",
+      "message": "La tasa de descuento debe estar entre 0,01 % y 50 %.",
+      "remediation": "Ajusta la tasa de descuento e inténtalo de nuevo."
+    },
+    "Unauthorized": {
+      "title": "Acción no autorizada",
+      "message": "Tu billetera no está autorizada para realizar esta acción.",
+      "remediation": "Comprueba que estás usando la cuenta de billetera correcta."
+    },
+    "InvoiceNotFound": {
+      "title": "Factura no encontrada",
+      "message": "No se encontró la factura solicitada en la red.",
+      "remediation": "Verifica el ID de la factura y confirma que se creó correctamente."
+    },
+    "AlreadyFunded": {
+      "title": "Factura ya financiada",
+      "message": "Esta factura ya fue financiada y no puede financiarse de nuevo.",
+      "remediation": "Consulta primero el estado de la factura y no la financies si ya está financiada."
+    },
+    "AlreadyPaid": {
+      "title": "Factura ya pagada",
+      "message": "Esta factura ya se pagó por completo.",
+      "remediation": "No se requiere ninguna otra acción para esta factura."
+    },
+    "InvoiceAlreadyPaid": {
+      "title": "Factura ya pagada",
+      "message": "Esta factura ya se pagó por completo.",
+      "remediation": "No se requiere ninguna otra acción para esta factura."
+    },
+    "NotFunded": {
+      "title": "Factura sin financiar",
+      "message": "Esta factura aún no ha sido financiada.",
+      "remediation": "Financia primero la factura o espera a que se produzca el cambio de estado correcto."
+    },
+    "InvalidAmount": {
+      "title": "Importe no válido",
+      "message": "El contrato no acepta el importe indicado.",
+      "remediation": "Envía un importe positivo que cumpla las reglas de la factura y los decimales del token."
+    },
+    "InvalidDueDate": {
+      "title": "Fecha de vencimiento no válida",
+      "message": "La fecha de vencimiento no es válida para crear o actualizar la factura.",
+      "remediation": "Indica una fecha de vencimiento futura que cumpla las reglas del contrato."
+    },
+    "InvoiceDefaulted": {
+      "title": "Factura en mora",
+      "message": "Esta factura ya está en mora y no puede liquidarse de la forma habitual.",
+      "remediation": "Usa el proceso de mora o apelación en lugar de la liquidación o la financiación."
+    },
+    "NothingToClaim": {
+      "title": "Nada que reclamar",
+      "message": "Todavía no hay rendimiento ni importe disponible para reclamar.",
+      "remediation": "Espera a que la factura genere rendimiento reclamable y vuelve a intentarlo."
+    },
+    "NotYetDefaulted": {
+      "title": "La factura aún no está en mora",
+      "message": "Esta factura aún no ha alcanzado el umbral de mora.",
+      "remediation": "Espera a que la factura esté en mora antes de usar el proceso de recuperación."
+    },
+    "OverfundingRejected": {
+      "title": "Sobrefinanciación rechazada",
+      "message": "La financiación superaría el importe pendiente de la factura.",
+      "remediation": "Financia solo el importe pendiente o consulta antes el saldo restante."
+    },
+    "InvoiceExpired": {
+      "title": "Factura caducada",
+      "message": "Esta factura ha caducado y ya no puede procesarse.",
+      "remediation": "Es posible que debas pedir una nueva factura al emisor."
+    },
+    "BatchTooLarge": {
+      "title": "Lote demasiado grande",
+      "message": "El lote enviado supera el tamaño máximo que admite el contrato.",
+      "remediation": "Divide la solicitud en lotes más pequeños e inténtalo de nuevo."
+    },
+    "InvoiceCancelled": {
+      "title": "Factura cancelada",
+      "message": "El emisor canceló esta factura.",
+      "remediation": "Ponte en contacto con el emisor para obtener más información."
+    },
+    "AlreadyCancelled": {
+      "title": "La factura ya estaba cancelada",
+      "message": "Esta factura ya se había cancelado.",
+      "remediation": "Considera la factura cerrada y no envíes más acciones que cambien su estado."
+    },
+    "AlreadyInitialized": {
+      "title": "Contrato ya inicializado",
+      "message": "El contrato se inicializó más de una vez.",
+      "remediation": "Ejecuta la inicialización una sola vez por despliegue."
+    },
+    "AlreadyAppealed": {
+      "title": "Ya existe una apelación",
+      "message": "Ya existe una apelación para esta factura.",
+      "remediation": "Comprueba si hay una apelación abierta antes de crear otra."
+    },
+    "AppealWindowClosed": {
+      "title": "Plazo de apelación cerrado",
+      "message": "El plazo para apelar ha vencido.",
+      "remediation": "Presenta la apelación antes del plazo o actualiza la configuración del contrato."
+    },
+    "NotDefaulted": {
+      "title": "La factura no está en mora",
+      "message": "La factura no está en el estado de mora que requiere esta acción.",
+      "remediation": "Espera a que la factura esté en mora y repite la acción."
+    },
+    "AlreadyInQueue": {
+      "title": "Ya estás en la cola de financiación",
+      "message": "Este LP ya está en la cola de financiación de esta factura.",
+      "remediation": "No vuelvas a unirte si el LP ya está en la cola, o elimina primero la entrada existente."
+    },
+    "NotApprovedFunder": {
+      "title": "Financiador no aprobado",
+      "message": "Este LP no es el financiador aprobado por la cola de prioridad.",
+      "remediation": "Espera a que se resuelva la cola y financia solo cuando el contrato asigne a ese LP."
+    },
+    "InvoiceAppealed": {
+      "title": "Factura en apelación",
+      "message": "La factura está actualmente en estado de apelación.",
+      "remediation": "Espera a que se resuelva la apelación antes de liquidar o cerrar."
+    },
+    "AlreadyDisputed": {
+      "title": "La factura ya está en disputa",
+      "message": "Esta factura ya está en disputa.",
+      "remediation": "Consulta el estado de la disputa y evita reabrir una disputa activa."
+    },
+    "NotDisputed": {
+      "title": "La factura no está en disputa",
+      "message": "La factura no se encuentra en estado de disputa.",
+      "remediation": "Abre primero una disputa o usa la función adecuada para el estado actual."
+    },
+    "InvoiceDisputed": {
+      "title": "Factura en disputa",
+      "message": "La factura está en disputa y no puede seguir la liquidación habitual.",
+      "remediation": "Resuelve o descarta la disputa antes de repetir las acciones normales."
+    },
+    "DueDateTooSoon": {
+      "title": "Vencimiento demasiado próximo",
+      "message": "La fecha de vencimiento es anterior al mínimo permitido.",
+      "remediation": "Elige una fecha posterior que respete el plazo mínimo del contrato."
+    },
+    "DueDateTooFar": {
+      "title": "Vencimiento demasiado lejano",
+      "message": "La fecha de vencimiento es posterior al máximo permitido.",
+      "remediation": "Reduce la fecha para que quede dentro del rango configurado en el contrato."
+    },
+    "SelfInvoice": {
+      "title": "No se permiten autofacturas",
+      "message": "El pagador y el creador de la factura tienen la misma dirección.",
+      "remediation": "Usa direcciones distintas para el pagador y el emisor antes de reenviar."
+    },
+    "OverpaymentRejected": {
+      "title": "Pago en exceso rechazado",
+      "message": "El pago supera el importe pendiente.",
+      "remediation": "Paga exactamente el importe restante o consulta antes el saldo pendiente."
+    },
+    "PayerReputationTooLow": {
+      "title": "Reputación del pagador demasiado baja",
+      "message": "La reputación del pagador está por debajo del mínimo configurado.",
+      "remediation": "Mejora la puntuación del pagador o ajusta el mínimo mediante gobernanza."
+    },
+    "PayerUnverified": {
+      "title": "Pagador no verificado",
+      "message": "El oráculo no verificó al pagador cuando se requería verificación.",
+      "remediation": "Usa una cuenta de pagador verificada o desactiva la verificación si no es necesaria."
+    },
+    "OracleDataStale": {
+      "title": "Datos del oráculo desactualizados",
+      "message": "La respuesta del oráculo es más antigua que el margen de vigencia configurado.",
+      "remediation": "Actualiza los datos del oráculo y repite la transacción."
+    },
+    "OracleCircuitOpen": {
+      "title": "Circuito del oráculo abierto",
+      "message": "El cortacircuitos de verificación del oráculo se abrió tras datos obsoletos repetidos, por lo que se rechazó la financiación.",
+      "remediation": "Espera a que se recupere el oráculo y se restablezca el circuito antes de volver a financiar."
+    },
+    "CapExceeded": {
+      "title": "Límite de gobernanza superado",
+      "message": "El importe solicitado supera el límite de gobernanza de TVL o de tamaño de factura vigente durante el despliegue.",
+      "remediation": "Reduce el importe para respetar el límite activo o espera a que la gobernanza lo amplíe."
+    },
+    "MaxInvoiceAmountExceeded": {
+      "title": "Importe máximo de factura superado",
+      "message": "El importe de la factura supera el máximo que permite la configuración del contrato.",
+      "remediation": "Divide la factura en importes menores o solicita ampliar el límite."
+    },
+    "GlobalVolumeCapExceeded": {
+      "title": "Límite de volumen global superado",
+      "message": "Esta transacción superaría el límite de volumen global del contrato.",
+      "remediation": "Espera a que se reinicie el periodo de volumen o solicita ampliar el límite."
+    },
+    "QueueNotMature": {
+      "title": "La cola aún no ha madurado",
+      "message": "La cola de financiación todavía no puede resolverse.",
+      "remediation": "Espera a que transcurra el periodo de la cola antes de resolver la factura."
+    },
+    "InsufficientLiquidity": {
+      "title": "Liquidez insuficiente",
+      "message": "No hay suficiente liquidez en el fondo para completar la transacción.",
+      "remediation": "Prueba con un importe menor o espera a que se añada más liquidez."
+    },
+    "InsufficientBalance": {
+      "title": "Saldo insuficiente",
+      "message": "Tu billetera no tiene saldo suficiente para cubrir la transacción.",
+      "remediation": "Asegúrate de tener fondos suficientes, incluidas las comisiones de red."
+    },
+    "ArithmeticOverflow": {
+      "title": "Error de cálculo",
+      "message": "Se produjo un error matemático durante la transacción.",
+      "remediation": "Revisa los importes e inténtalo de nuevo."
+    },
+    "TokenNotSupported": {
+      "title": "Token no admitido",
+      "message": "El contrato no admite el activo seleccionado.",
+      "remediation": "Prueba con otro activo para esta transacción."
+    },
+    "ContractPaused": {
+      "title": "Contrato en pausa",
+      "message": "El contrato inteligente está en pausa por mantenimiento o seguridad.",
+      "remediation": "Vuelve a intentarlo cuando la red reanude las operaciones."
+    },
+    "InvalidInvoiceState": {
+      "title": "Estado de factura no válido",
+      "message": "La factura no está en el estado correcto para esta acción.",
+      "remediation": "Verifica el estado actual de la factura antes de continuar."
+    },
+    "FeeOnTransferToken": {
+      "title": "Tipo de token no admitido",
+      "message": "Este token cobra comisión por transferencia y no puede añadirse a la lista permitida de ILN. Los tokens deben transferir el importe exacto.",
+      "remediation": "Elige un token estándar que transfiera el importe completo sin descontar comisiones."
+    },
+    "InvalidMultisigConfig": {
+      "title": "Configuración multifirma no válida",
+      "message": "La configuración multifirma de esta acción no es válida o está incompleta.",
+      "remediation": "Verifica los firmantes y los umbrales requeridos antes de repetir."
+    },
+    "AccountFrozen": {
+      "title": "Cuenta congelada",
+      "message": "La línea de confianza del token de una de las cuentas está congelada o no existe.",
+      "remediation": "Restaura o añade la línea de confianza, o pide al emisor del activo que autorice la cuenta."
+    },
+    "AmountTooSmall": {
+      "title": "Importe demasiado pequeño",
+      "message": "El importe de la factura está por debajo del mínimo del contrato.",
+      "remediation": "Aumenta el importe y vuelve a enviarla."
+    },
+    "RateLimited": {
+      "title": "Demasiadas solicitudes",
+      "message": "La acción se repitió antes de terminar el periodo de espera.",
+      "remediation": "Espera un momento y vuelve a intentarlo."
+    },
+    "NoPriceSource": {
+      "title": "Precio no disponible",
+      "message": "No hay ninguna fuente de precios registrada o activa para este token.",
+      "remediation": "Espera a que se recupere la fuente de precios antes de repetir."
+    },
+    "AllPriceSourcesRejected": {
+      "title": "Las fuentes de precios no coinciden",
+      "message": "Todas las fuentes se desviaron demasiado entre sí y no se pudo validar un precio.",
+      "remediation": "Espera a que las fuentes converjan antes de repetir."
+    },
+    "PriceQuorumNotMet": {
+      "title": "Fuentes de precios insuficientes",
+      "message": "Respondieron muy pocas fuentes para alcanzar el quórum requerido.",
+      "remediation": "Espera a que se recuperen más fuentes antes de repetir."
+    },
+    "InsufficientTwapObservations": {
+      "title": "Historial de precios insuficiente",
+      "message": "Aún no hay suficientes observaciones para calcular un precio medio.",
+      "remediation": "Espera a que se registren más observaciones y vuelve a intentarlo."
+    },
+    "OracleTimestampRegression": {
+      "title": "Datos del oráculo rechazados",
+      "message": "El oráculo devolvió datos más antiguos que los anteriores, por lo que se rechazó la financiación.",
+      "remediation": "Espera a que el oráculo publique datos más recientes."
+    },
+    "OracleDuplicateUpdate": {
+      "title": "El oráculo no se actualiza",
+      "message": "El oráculo devuelve siempre los mismos datos, por lo que se rechazó la financiación.",
+      "remediation": "Espera a que el oráculo publique datos más recientes."
+    },
+    "TokenDecimalsUnavailable": {
+      "title": "Precisión del token no disponible",
+      "message": "El token no informa de sus decimales, así que no puede usarse.",
+      "remediation": "Elige un token estándar admitido."
+    },
+    "TokenDecimalsNotConfigured": {
+      "title": "Token sin configurar por completo",
+      "message": "El token está permitido, pero sus decimales no están registrados.",
+      "remediation": "Usa otro token o pide a un administrador que lo registre de nuevo."
+    },
+    "TokenAuthorizationUnavailable": {
+      "title": "Tipo de token no admitido",
+      "message": "El token no ofrece la comprobación de autorización necesaria para detectar cuentas congeladas.",
+      "remediation": "Elige un token de Stellar Asset Contract admitido."
+    },
+    "InsufficientContractBalance": {
+      "title": "Saldo del contrato insuficiente",
+      "message": "El contrato no tiene suficientes tokens libres para hacer este pago.",
+      "remediation": "No repitas la operación. Informa al equipo de ILN del ID de factura y el token."
+    },
+    "QueueFull": {
+      "title": "Cola de financiación llena",
+      "message": "La cola está llena y tu puntuación de LP no supera la más baja de la cola.",
+      "remediation": "Elige otra factura o vuelve a intentarlo cuando se resuelva la cola."
+    },
+    "ScoreBelowTieMargin": {
+      "title": "Puntuación de LP insuficiente",
+      "message": "Tu puntuación de LP no supera la mejor de la cola por el margen requerido.",
+      "remediation": "Elige otra factura o mejora tu puntuación financiando más facturas."
+    },
+    "QueueNotStalled": {
+      "title": "La cola aún no puede recuperarse",
+      "message": "La cola no está bloqueada o no ha terminado su periodo de gracia.",
+      "remediation": "Espera a que termine el periodo de gracia antes de recuperarla."
+    },
+    "Reentrancy": {
+      "title": "Llamada reentrante bloqueada"
+    },
+    "QueueIndexOutOfBounds": {
+      "title": "Error en la cola de financiación"
+    },
+    "FunderIndexOutOfBounds": {
+      "title": "Error en la lista de financiadores"
+    },
+    "QueueStateArchived": {
+      "title": "Cola de financiación no disponible"
+    },
+    "IncompatibleInterfaceVersion": {
+      "title": "Versión de contrato incompatible"
+    },
+    "InvalidTwapWindow": {
+      "title": "Ventana de precio no válida"
+    },
+    "InvalidDecayRate": {
+      "title": "Tasa de decaimiento no válida"
+    },
+    "InvalidRepThreshold": {
+      "title": "Umbral de reputación no válido"
+    },
+    "InvalidTokenDecimals": {
+      "title": "Decimales de token no válidos"
+    },
+    "TooManyPriceSources": {
+      "title": "Demasiadas fuentes de precios"
+    },
+    "TooManyIdentityOracles": {
+      "title": "Demasiados oráculos de identidad"
+    },
+    "InvalidIdentityQuorum": {
+      "title": "Quórum de identidad no válido"
+    },
+    "TooManyFeeTiers": {
+      "title": "Demasiados niveles de comisión"
+    },
+    "InvalidFeeRate": {
+      "title": "Comisión no válida"
+    },
+    "UpgradeRemovesTtlFields": {
+      "title": "Actualización bloqueada"
+    },
+    "RollbackUnsafe": {
+      "title": "Reversión bloqueada"
+    },
+    "MultisigAlreadyConfigured": {
+      "title": "Multifirma ya configurada"
+    },
+    "MultisigNotConfigured": {
+      "title": "Multifirma sin configurar"
+    },
+    "NotAuthorizedSigner": {
+      "title": "No eres un firmante autorizado"
+    },
+    "DuplicateProposal": {
+      "title": "Propuesta duplicada"
+    },
+    "ProposalNotFound": {
+      "title": "Propuesta no encontrada"
+    },
+    "ProposalAlreadyExecuted": {
+      "title": "Propuesta ya ejecutada"
+    },
+    "ProposalExpired": {
+      "title": "Propuesta caducada"
+    },
+    "AlreadySigned": {
+      "title": "Ya firmada"
+    },
+    "ThresholdNotReached": {
+      "title": "Umbral de aprobación no alcanzado"
+    },
+    "RotationAlreadyPending": {
+      "title": "Rotación de firmantes pendiente"
+    },
+    "RotationNotFound": {
+      "title": "No hay rotación de firmantes"
+    },
+    "RotationTimelockNotExpired": {
+      "title": "Rotación de firmantes bloqueada"
+    },
+    "Unknown": {
+      "title": "La transacción falló",
+      "message": "No se pudo completar la transacción por un error inesperado.",
+      "remediation": "Vuelve a intentarlo o contacta con soporte si el problema continúa."
+    }
+  },
+  "contractErrorGroups": {
+    "internal": {
+      "message": "El contrato detectó un problema de coherencia interna y detuvo la transacción.",
+      "remediation": "No repitas la operación. Informa al equipo de ILN del ID de factura y de este error."
+    },
+    "adminConfig": {
+      "message": "El contrato rechazó este cambio de configuración administrativa.",
+      "remediation": "Revisa el valor según los límites del contrato y envíalo de nuevo como administrador."
+    },
+    "multisig": {
+      "message": "El contrato rechazó este paso de administración multifirma.",
+      "remediation": "Comprueba la propuesta, los firmantes y el umbral de aprobación antes de repetir."
+    }
   }
 }

@@ -80,7 +80,10 @@ export type DecodedGovernanceEvent =
 
 export class EventDecodingError extends Error {
   readonly code = 'MALFORMED_EVENT_PAYLOAD';
-  constructor(message: string, readonly details?: unknown) {
+  constructor(
+    message: string,
+    readonly details?: unknown
+  ) {
     super(`MALFORMED_EVENT_PAYLOAD: ${message}`);
     this.name = 'EventDecodingError';
   }
@@ -129,7 +132,8 @@ export function decodeProposalCreatedEvent(
   options: DecodeEventOptions = {}
 ): DecodedProposalCreatedEvent | null {
   if (!event || !Array.isArray(event.topic) || event.topic.length < 2) {
-    if (options.strict) throw new EventDecodingError('Missing or insufficient topics for proposal_created');
+    if (options.strict)
+      throw new EventDecodingError('Missing or insufficient topics for proposal_created');
     return null;
   }
 
@@ -176,7 +180,8 @@ export function decodeProposalExecutedEvent(
   options: DecodeEventOptions = {}
 ): DecodedProposalExecutedEvent | null {
   if (!event || !Array.isArray(event.topic) || event.topic.length < 2) {
-    if (options.strict) throw new EventDecodingError('Missing or insufficient topics for proposal_executed');
+    if (options.strict)
+      throw new EventDecodingError('Missing or insufficient topics for proposal_executed');
     return null;
   }
 
@@ -191,7 +196,8 @@ export function decodeProposalExecutedEvent(
 
   const body = safeNative(event.value) as Record<string, unknown> | undefined;
   if (!body || typeof body !== 'object') {
-    if (options.strict) throw new EventDecodingError('Malformed value payload in proposal_executed');
+    if (options.strict)
+      throw new EventDecodingError('Malformed value payload in proposal_executed');
     return null;
   }
 
@@ -230,7 +236,8 @@ export function decodeVoteCastEvent(
   options: DecodeEventOptions = {}
 ): DecodedVoteCastEvent | null {
   if (!event || !Array.isArray(event.topic) || event.topic.length < 2) {
-    if (options.strict) throw new EventDecodingError('Missing or insufficient topics for vote_cast');
+    if (options.strict)
+      throw new EventDecodingError('Missing or insufficient topics for vote_cast');
     return null;
   }
 
@@ -253,8 +260,15 @@ export function decodeVoteCastEvent(
   }
 
   let choice: 'For' | 'Against' | 'Abstain' = 'For';
-  const rawSupport = body.choice ?? body.support ?? (event.topic[3] ? safeNative(event.topic[3]) : undefined);
-  if (rawSupport === 'Against' || rawSupport === false || rawSupport === 'false' || rawSupport === 0 || rawSupport === 0n) {
+  const rawSupport =
+    body.choice ?? body.support ?? (event.topic[3] ? safeNative(event.topic[3]) : undefined);
+  if (
+    rawSupport === 'Against' ||
+    rawSupport === false ||
+    rawSupport === 'false' ||
+    rawSupport === 0 ||
+    rawSupport === 0n
+  ) {
     choice = 'Against';
   } else if (rawSupport === 'Abstain' || rawSupport === 2 || rawSupport === 2n) {
     choice = 'Abstain';
@@ -264,7 +278,8 @@ export function decodeVoteCastEvent(
 
   const power = toBigIntSafe(body.voting_power ?? body.weight ?? body.power);
   if (power === null || power < 0n) {
-    if (options.strict) throw new EventDecodingError('Invalid or negative voting power in vote_cast');
+    if (options.strict)
+      throw new EventDecodingError('Invalid or negative voting power in vote_cast');
     return null;
   }
 
@@ -290,7 +305,8 @@ export function decodeProposalVetoedEvent(
   options: DecodeEventOptions = {}
 ): DecodedProposalVetoedEvent | null {
   if (!event || !Array.isArray(event.topic) || event.topic.length < 2) {
-    if (options.strict) throw new EventDecodingError('Missing or insufficient topics for proposal_vetoed');
+    if (options.strict)
+      throw new EventDecodingError('Missing or insufficient topics for proposal_vetoed');
     return null;
   }
 
@@ -299,7 +315,8 @@ export function decodeProposalVetoedEvent(
 
   const proposalId = toPositiveNumberSafe(safeNative(event.topic[1]));
   if (proposalId === null) {
-    if (options.strict) throw new EventDecodingError('Invalid or missing proposal_id in proposal_vetoed');
+    if (options.strict)
+      throw new EventDecodingError('Invalid or missing proposal_id in proposal_vetoed');
     return null;
   }
 
@@ -339,7 +356,8 @@ export function decodeParameterUpdatedEvent(
   options: DecodeEventOptions = {}
 ): DecodedParameterUpdatedEvent | null {
   if (!event || !Array.isArray(event.topic) || event.topic.length < 2) {
-    if (options.strict) throw new EventDecodingError('Missing or insufficient topics for parameter_updated');
+    if (options.strict)
+      throw new EventDecodingError('Missing or insufficient topics for parameter_updated');
     return null;
   }
 
@@ -354,13 +372,15 @@ export function decodeParameterUpdatedEvent(
 
   const body = safeNative(event.value) as Record<string, unknown> | undefined;
   if (!body || typeof body !== 'object') {
-    if (options.strict) throw new EventDecodingError('Malformed value payload in parameter_updated');
+    if (options.strict)
+      throw new EventDecodingError('Malformed value payload in parameter_updated');
     return null;
   }
 
   const newValue = toBigIntSafe(body.new_value);
   if (newValue === null) {
-    if (options.strict) throw new EventDecodingError('Missing or non-numeric new_value in parameter_updated');
+    if (options.strict)
+      throw new EventDecodingError('Missing or non-numeric new_value in parameter_updated');
     return null;
   }
 
@@ -460,8 +480,8 @@ export function createProposalCreatedFixture(
       proposal_id: u64(proposalId),
       proposer: addr(proposer),
       action_type: sym(actionType),
-      title: nativeToScVal('Test Proposal Title'),
-      description_hash: nativeToScVal('0xdeadbeef'),
+      title: nativeToScVal('Test Proposal Title', { type: 'string' }),
+      description_hash: nativeToScVal('0xdeadbeef', { type: 'string' }),
     }),
     meta
   );
@@ -471,7 +491,13 @@ export function createProposalExecutedFixture(
   contractId: string,
   proposalId: number,
   actionType = 'UpdateFeeRate',
-  meta: { ledger?: number; txHash?: string; proposedValue?: number; votesFor?: number; votesAgainst?: number } = {}
+  meta: {
+    ledger?: number;
+    txHash?: string;
+    proposedValue?: number;
+    votesFor?: number;
+    votesAgainst?: number;
+  } = {}
 ): rpc.Api.EventResponse {
   return createRawEventFixture(
     contractId,
@@ -521,7 +547,7 @@ export function createProposalVetoedFixture(
     structScVal({
       proposal_id: u64(proposalId),
       admin: addr(admin),
-      reason_hash: nativeToScVal(reasonHash),
+      reason_hash: nativeToScVal(reasonHash, { type: 'string' }),
     }),
     meta
   );

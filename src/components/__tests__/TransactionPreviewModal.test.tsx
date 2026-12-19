@@ -55,9 +55,7 @@ describe('TransactionPreviewModal', () => {
     );
 
     expect(screen.getByText('Unable to decode transaction')).toBeInTheDocument();
-    expect(
-      screen.getByText(/could not be decoded/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/could not be decoded/)).toBeInTheDocument();
   });
 
   it('shows a prominent warning when the decoded payload mismatches the expected UI action', () => {
@@ -72,7 +70,9 @@ describe('TransactionPreviewModal', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Suspicious transaction pattern detected');
-    expect(screen.getByText(/Expected cast_vote, but the payload calls fund_invoice/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Expected cast_vote, but the payload calls fund_invoice'
+    );
   });
 
   it('calls onConfirm when Sign Transaction button is clicked', () => {
@@ -225,7 +225,14 @@ describe('TransactionPreviewModal', () => {
         { name: 'arg5', value: 'CUSDC...', type: 'address' },
         { name: 'arg6', value: 'REF42', type: 'string' },
       ],
-      expected: ['Amount:', '10 USDC', 'Due date:', '2027-01-13 UTC', 'Discount rate:', '5.00% (500 bps)'],
+      expected: [
+        'Amount:',
+        '10 USDC',
+        'Due date:',
+        'Jan 13, 2027 UTC',
+        'Discount rate:',
+        '5.00% (500 bps)',
+      ],
     },
     {
       action: 'approve' as const,
@@ -235,7 +242,7 @@ describe('TransactionPreviewModal', () => {
         { name: 'arg2', value: '10000000', type: 'i128' },
         { name: 'arg3', value: '1799808000', type: 'u32' },
       ],
-      expected: ['Allowance:', '10 USDC', 'Expiration:', '2027-01-13 UTC'],
+      expected: ['Allowance:', '10 USDC', 'Expiration:', 'Jan 13, 2027 UTC'],
     },
   ])('renders human-readable $action arguments', ({ action, args, expected }) => {
     render(

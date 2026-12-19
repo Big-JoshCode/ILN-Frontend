@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
+import Dialog from '@/components/ui/Dialog';
 import { useLPSettings } from '@/hooks/useLPSettings';
 import { NOTIFICATION_CATEGORIES } from '@/utils/notificationHelpers';
 
@@ -11,19 +12,27 @@ interface LPSettingsModalProps {
 
 export default function LPSettingsModal({ isOpen, onClose }: LPSettingsModalProps) {
   const { settings, updateSettings, updateNotificationPreferences } = useLPSettings();
+  const titleId = useId();
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+    <Dialog
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
+    >
       <div className="w-full max-w-md bg-surface-container-lowest rounded-3xl shadow-2xl overflow-hidden border border-outline-variant/10">
         <div className="px-6 py-4 border-b border-outline-variant/10 flex items-center justify-between">
-          <h3 className="text-xl font-bold text-on-surface flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">settings</span>
+          <h3 id={titleId} className="text-xl font-bold text-on-surface flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary" aria-hidden="true">
+              settings
+            </span>
             Risk Settings
           </h3>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-2 hover:bg-surface-variant/20 rounded-full transition-colors"
           >
             <span className="material-symbols-outlined">close</span>
@@ -153,6 +162,6 @@ export default function LPSettingsModal({ isOpen, onClose }: LPSettingsModalProp
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

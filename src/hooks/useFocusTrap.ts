@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 
+const FOCUSABLE_SELECTOR =
+  'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
 /**
  * Hook to trap focus within a container element.
  * Used for modals and dialogs to ensure keyboard users stay within the interactive area.
@@ -12,57 +15,60 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
   onEscape?: () => void
 ) {
   const containerRef = useRef<T>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
+  const onEscapeRef = useRef(onEscape);
+
+  // Kept in a ref so an inline callback does not re-arm the trap (and move focus)
+  // on every render of the caller.
+  useEffect(() => {
+    onEscapeRef.current = onEscape;
+  }, [onEscape]);
 
   useEffect(() => {
-    if (!isActive || !containerRef.current) return;
-
     const container = containerRef.current;
-    const focusableElements = container.querySelectorAll(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    const firstElement = focusableElements[0] as HTMLElement;
-    const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement;
+    if (!isActive || !container) return;
 
-    // Store the previously focused element to restore focus when trap is deactivated
-    previousActiveElementRef.current = document.activeElement as HTMLElement;
+    // Read on demand: dialog content and disabled states change while it is open.
+    const getFocusable = () =>
+      Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (element) => !element.matches(':disabled')
+      );
 
-    // Focus the first element when trap activates
-    if (firstElement) {
-      firstElement.focus();
-    }
+    // Restored when the trap is deactivated.
+    const previousActiveElement = document.activeElement as HTMLElement | null;
+    getFocusable()[0]?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const active = document.activeElement;
+      // Focus falls back to <body> when the focused control is disabled or removed.
+      const focusLost = active === document.body;
+      if (!focusLost && !container.contains(active)) return;
+
       if (e.key === 'Escape') {
-        onEscape?.();
+        // A nested widget (e.g. a listbox) may already have consumed the key.
+        if (!e.defaultPrevented) onEscapeRef.current?.();
         return;
       }
 
       if (e.key !== 'Tab') return;
 
-      if (e.shiftKey) {
-        // Shift + Tab: move to previous element
-        if (document.activeElement === firstElement) {
-          e.preventDefault();
-          lastElement?.focus();
-        }
-      } else {
-        // Tab: move to next element
-        if (document.activeElement === lastElement) {
-          e.preventDefault();
-          firstElement?.focus();
-        }
+      const focusable = getFocusable();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const wrapFrom = e.shiftKey ? first : last;
+
+      if (focusLost || !first || active === wrapFrom) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
       }
     };
 
-    container.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      container.removeEventListener('keydown', handleKeyDown);
-      // Restore focus to the previously active element
-      previousActiveElementRef.current?.focus();
+      document.removeEventListener('keydown', handleKeyDown);
+      previousActiveElement?.focus();
     };
-  }, [isActive, onEscape]);
+  }, [isActive]);
 
   return containerRef;
 }

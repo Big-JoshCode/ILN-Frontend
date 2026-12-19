@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
@@ -24,6 +25,7 @@ export default function DisputeInvoiceModal({
   onClose,
   onSuccess,
 }: DisputeInvoiceModalProps) {
+  const { t } = useTranslation();
   const { address } = useWallet();
   const { addToast } = useToast();
   const { execute, loading, error, signingModal } = useTransaction();
@@ -36,20 +38,20 @@ export default function DisputeInvoiceModal({
     if (!address || !canSubmit) return;
 
     const reasonHash = await hashEvidence(evidence);
-    addToast({ type: 'pending', title: 'Submitting dispute...' });
+    addToast({ type: 'pending', title: t('moneyFlows.dispute.pending') });
 
     try {
       await preflightInvoiceState(invoice);
       const tx = await disputeInvoice(address, invoice.id, reasonHash);
       const txHash = await execute(tx, {
         expectedAction: 'dispute_invoice',
-        title: 'Dispute invoice',
+        title: t('moneyFlows.dispute.action'),
       });
       if (txHash) {
         addToast({
           type: 'success',
-          title: 'Dispute submitted',
-          message: `Invoice #${invoice.id.toString()} is now disputed.`,
+          title: t('moneyFlows.dispute.successTitle'),
+          message: t('moneyFlows.dispute.successMessage', { id: invoice.id.toString() }),
           txHash,
         });
         onSuccess();
@@ -61,8 +63,11 @@ export default function DisputeInvoiceModal({
       }
       addToast({
         type: 'error',
-        title: err instanceof InvoiceStateChangedError ? 'Invoice changed' : 'Dispute failed',
-        message: err instanceof Error ? err.message : 'Unknown error',
+        title:
+          err instanceof InvoiceStateChangedError
+            ? t('moneyFlows.common.invoiceChanged')
+            : t('moneyFlows.dispute.failedTitle'),
+        message: err instanceof Error ? err.message : t('moneyFlows.common.unknownError'),
       });
     }
   };
@@ -79,12 +84,12 @@ export default function DisputeInvoiceModal({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-surface-dim">
           <h4 id="dispute-title" className="text-xl font-bold">
-            Raise Dispute — Invoice #{invoice.id.toString()}
+            {t('moneyFlows.dispute.heading', { id: invoice.id.toString() })}
           </h4>
           <button
             onClick={onClose}
             className="p-2 hover:bg-surface-variant/20 rounded-full text-on-surface-variant"
-            aria-label="Close modal"
+            aria-label={t('moneyFlows.common.close')}
           >
             <span className="material-symbols-outlined shrink-0">close</span>
           </button>
@@ -99,31 +104,31 @@ export default function DisputeInvoiceModal({
           )}
 
           <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 text-sm text-on-surface-variant">
-            <p className="font-semibold text-on-surface mb-1">How disputes work</p>
+            <p className="font-semibold text-on-surface mb-1">{t('moneyFlows.dispute.howTitle')}</p>
             <p>
-              Describe the issue with this invoice below. Your description will be hashed (SHA-256)
-              and recorded on-chain as evidence. <strong>Save your text</strong> — you will need to
-              share it with governance to resolve the dispute.
+              <Trans i18nKey="moneyFlows.dispute.howBody" components={{ b: <strong /> }} />
             </p>
           </div>
 
           <div className="space-y-2">
             <label htmlFor="dispute-evidence" className="text-sm font-bold text-on-surface">
-              Evidence description
+              {t('moneyFlows.dispute.evidenceLabel')}
             </label>
             <textarea
               id="dispute-evidence"
               value={evidence}
               onChange={(e) => setEvidence(e.target.value)}
-              placeholder="Describe why you are disputing this invoice..."
+              placeholder={t('moneyFlows.dispute.placeholder')}
               rows={5}
               className="w-full rounded-xl border border-outline-variant/30 bg-surface-container-low px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
             />
           </div>
 
           <div className="rounded-lg bg-surface-container-low px-3 py-2 text-xs text-on-surface-variant font-mono break-all">
-            <span className="font-bold text-on-surface">Evidence hash:</span>{' '}
-            {evidence.trim() ? 'will be computed on submit' : 'enter evidence above'}
+            <span className="font-bold text-on-surface">{t('moneyFlows.dispute.hashLabel')}</span>{' '}
+            {evidence.trim()
+              ? t('moneyFlows.dispute.hashPending')
+              : t('moneyFlows.dispute.hashEmpty')}
           </div>
         </div>
 
@@ -134,7 +139,7 @@ export default function DisputeInvoiceModal({
             disabled={loading}
             className="flex-1 px-6 py-3 rounded-xl font-bold border border-outline-variant hover:bg-surface-dim transition-colors disabled:opacity-50"
           >
-            Cancel
+            {t('moneyFlows.common.cancel')}
           </button>
           <button
             onClick={handleSubmit}
@@ -144,10 +149,10 @@ export default function DisputeInvoiceModal({
             {loading ? (
               <>
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Submitting...
+                {t('moneyFlows.common.submitting')}
               </>
             ) : (
-              'Submit Dispute'
+              t('moneyFlows.dispute.submit')
             )}
           </button>
         </div>

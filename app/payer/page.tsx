@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, Suspense } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import { useCallback, useEffect, useId, useMemo, useState, Suspense } from 'react';
+import Dialog from '@/components/ui/Dialog';
 import Navbar from '@/components/Navbar';
 import { TokenAmount, TokenIcon } from '@/components/TokenSelector';
 import { useToast } from '@/context/ToastContext';
@@ -29,6 +31,7 @@ interface AppealState {
 }
 
 const TABS: PayerTab[] = ['Outstanding', 'Settled', 'Pending', 'Disputed'];
+const TABLE_COLUMNS = ['id', 'freelancer', 'amount', 'token', 'dueDate', 'state', 'action'];
 
 function isOverdue(invoice: Invoice): boolean {
   return Number(invoice.due_date) * 1000 < Date.now() && invoice.status !== 'Paid';
@@ -53,17 +56,17 @@ function disputeMeta(invoice: Invoice) {
   return {
     evidenceHash: `0x${id}evidence${id}`.padEnd(18, '0'),
     voteLink: `/governance/${Number(invoice.id) || 1}`,
-    disputeDate: formatDueDate(invoice.due_date),
-    timeout: expired ? 'Expired' : '2d 8h remaining',
-    ruling: expired
-      ? 'Ruling: Dismissed'
+    timeoutKey: expired ? 'moneyFlows.payer.status.Expired' : 'moneyFlows.payer.timeoutRemaining',
+    rulingKey: expired
+      ? 'moneyFlows.payer.rulingDismissed'
       : invoice.status === 'Disputed'
-        ? 'Resolution pending'
-        : 'Ruling: Resolved',
+        ? 'moneyFlows.payer.rulingPending'
+        : 'moneyFlows.payer.rulingResolved',
   };
 }
 
 function StatusPill({ invoice }: { invoice: Invoice }) {
+  const { t } = useTranslation();
   const overdue = isOverdue(invoice);
   const label = overdue && invoice.status === 'Funded' ? 'Overdue' : invoice.status;
   const color =
@@ -79,21 +82,23 @@ function StatusPill({ invoice }: { invoice: Invoice }) {
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${color}`}
     >
-      {label}
+      {t(`moneyFlows.payer.status.${label}`, { defaultValue: label })}
     </span>
   );
 }
 
 function EmptyState({ connected, tab }: { connected: boolean; tab: PayerTab }) {
+  const { t } = useTranslation();
   return (
     <div className="py-20 text-center">
-      <span className="material-symbols-outlined mb-4 block text-5xl text-on-surface-variant/30">
+      <span
+        translate="no"
+        className="material-symbols-outlined mb-4 block text-5xl text-on-surface-variant/30"
+      >
         {connected ? 'receipt_long' : 'account_balance_wallet'}
       </span>
       <p className="font-medium text-on-surface-variant">
-        {connected
-          ? `No ${tab.toLowerCase()} invoices found`
-          : 'Connect your wallet to view payer invoices'}
+        {connected ? t(`moneyFlows.payer.empty.${tab}`) : t('moneyFlows.payer.emptyConnect')}
       </p>
     </div>
   );
@@ -110,34 +115,47 @@ function AppealDefaultModal({
   onSubmit: () => void;
   onClose: () => void;
 }) {
+  const titleId = useId();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+    <Dialog
+      aria-labelledby={titleId}
+      onClose={onClose}
+      isBusy={state.submitting}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+    >
       <div className="w-full max-w-lg rounded-2xl border border-outline-variant/20 bg-surface-container-lowest shadow-2xl">
         <div className="border-b border-outline-variant/10 p-6">
-          <h2 className="text-xl font-bold">Appeal Default</h2>
+          <h2 id={titleId} className="text-xl font-bold">
+            {t('moneyFlows.payer.appeal')}
+          </h2>
           <p className="mt-1 text-sm text-on-surface-variant">
-            Invoice #{state.invoice.id.toString()} will be appealed with a client-side evidence
-            hash.
+            {t('moneyFlows.payer.appealDescription', { id: state.invoice.id.toString() })}
           </p>
         </div>
         <div className="space-y-4 p-6">
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-on-surface-variant">
-            Appeal window remaining:{' '}
+            {t('moneyFlows.payer.appealWindow')}{' '}
             <span className="font-semibold text-amber-600">
-              {formatLedgerWindow(APPEAL_WINDOW_LEDGERS)}
+              {formatLedgerWindow(APPEAL_WINDOW_LEDGERS, locale)}
             </span>
           </div>
           <label className="block text-sm font-semibold text-on-surface">
-            Evidence
+            {t('moneyFlows.payer.evidence')}
             <textarea
               value={state.evidence}
               onChange={(event) => onEvidenceChange(event.target.value)}
               className="mt-2 min-h-32 w-full rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-3 text-sm outline-none focus:border-primary"
-              placeholder="Summarize why this default should be appealed"
+              placeholder={t('moneyFlows.payer.evidencePlaceholder')}
             />
           </label>
           {state.evidenceHash && (
-            <p className="break-all rounded-lg bg-surface-container p-3 font-mono text-xs text-on-surface-variant">
+            <p
+              translate="no"
+              className="break-all rounded-lg bg-surface-container p-3 font-mono text-xs text-on-surface-variant"
+            >
               evidence_hash: {state.evidenceHash}
             </p>
           )}
@@ -148,18 +166,20 @@ function AppealDefaultModal({
             disabled={state.submitting}
             className="flex-1 rounded-xl border border-outline-variant/30 px-4 py-3 text-sm font-bold text-on-surface-variant disabled:opacity-50"
           >
-            Cancel
+            {t('moneyFlows.common.cancel')}
           </button>
           <button
             onClick={onSubmit}
             disabled={!state.evidenceHash || state.submitting}
             className="flex-[2] rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
           >
-            {state.submitting ? 'Submitting...' : 'Submit Appeal'}
+            {state.submitting
+              ? t('moneyFlows.common.submitting')
+              : t('moneyFlows.payer.submitAppeal')}
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -172,6 +192,8 @@ export default function PayerDashboard() {
 }
 
 function PayerDashboardContent() {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const { address, isConnected, connect, signTx } = useWallet();
   const { addToast, updateToast } = useToast();
   const { execute, signingModal } = useTransaction();
@@ -191,13 +213,13 @@ function PayerDashboardContent() {
     } catch (error) {
       addToast({
         type: 'error',
-        title: 'Could not load payer invoices',
-        message: error instanceof Error ? error.message : 'Unknown error',
+        title: t('moneyFlows.payer.loadFailed'),
+        message: error instanceof Error ? error.message : t('moneyFlows.common.unknownError'),
       });
     } finally {
       setLoading(false);
     }
-  }, [addToast, address, isConnected]);
+  }, [addToast, address, isConnected, t]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -224,14 +246,14 @@ function PayerDashboardContent() {
     setSettlingId(invoice.id.toString());
     const toastId = addToast({
       type: 'pending',
-      title: `Settling invoice #${invoice.id}...`,
+      title: t('moneyFlows.payer.settlingTitle', { id: invoice.id.toString() }),
     });
     try {
       const tx = await markPaid(address, invoice.id, invoice.amount);
       const { txHash } = await submitSignedTransaction({ tx, signTx });
       updateToast(toastId, {
         type: 'success',
-        title: 'Invoice settled',
+        title: t('moneyFlows.payer.settledTitle'),
         txHash,
       });
       setInvoices((current) =>
@@ -240,8 +262,8 @@ function PayerDashboardContent() {
     } catch (error) {
       updateToast(toastId, {
         type: 'error',
-        title: 'Settlement failed',
-        message: error instanceof Error ? error.message : 'Transaction rejected',
+        title: t('moneyFlows.payer.settleFailed'),
+        message: error instanceof Error ? error.message : t('moneyFlows.payer.rejected'),
       });
     } finally {
       setSettlingId(null);
@@ -269,8 +291,8 @@ function PayerDashboardContent() {
       {
         expectedAction: 'appeal_default',
         idempotencyKey: `appeal_default:${address}:${invoice.id.toString()}:${evidenceHash}`,
-        title: `Appealing invoice #${invoice.id.toString()}...`,
-        successTitle: 'Default appealed',
+        title: t('moneyFlows.payer.appealing', { id: invoice.id.toString() }),
+        successTitle: t('moneyFlows.payer.appealed'),
       }
     );
     if (result.ok) {
@@ -290,13 +312,12 @@ function PayerDashboardContent() {
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 md:flex-row md:items-end">
           <div>
             <p className="mb-2 text-xs font-bold uppercase tracking-widest text-primary">
-              Payer Dashboard
+              {t('moneyFlows.payer.eyebrow')}
             </p>
-            <h1 className="mb-3 text-4xl font-headline md:text-5xl">Invoice Inbox</h1>
-            <p className="max-w-2xl text-on-surface-variant">
-              Track invoices addressed to your wallet, settle funded invoices, follow disputes, and
-              appeal defaults.
-            </p>
+            <h1 className="mb-3 text-4xl font-headline md:text-5xl">
+              {t('moneyFlows.payer.title')}
+            </h1>
+            <p className="max-w-2xl text-on-surface-variant">{t('moneyFlows.payer.subtitle')}</p>
           </div>
           {isConnected ? (
             <button
@@ -309,14 +330,14 @@ function PayerDashboardContent() {
               >
                 refresh
               </span>
-              Refresh
+              {t('moneyFlows.payer.refresh')}
             </button>
           ) : (
             <button
               onClick={connect}
               className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white"
             >
-              Connect Wallet
+              {t('moneyFlows.payer.connect')}
             </button>
           )}
         </div>
@@ -327,7 +348,7 @@ function PayerDashboardContent() {
           <div className="mx-auto flex max-w-7xl flex-wrap gap-8">
             <div>
               <p className="text-2xl font-bold">{invoices.length}</p>
-              <p className="text-xs text-on-surface-variant">Invoices addressed to you</p>
+              <p className="text-xs text-on-surface-variant">{t('moneyFlows.payer.addressed')}</p>
             </div>
             <div>
               <div className="flex flex-wrap gap-3">
@@ -336,12 +357,17 @@ function PayerDashboardContent() {
                   if (!token) return null;
                   return (
                     <span key={tokenId} className="font-bold">
-                      <TokenAmount amount={formatTokenAmount(amount, token)} token={token} />
+                      <TokenAmount
+                        amount={formatTokenAmount(amount, token, locale)}
+                        token={token}
+                      />
                     </span>
                   );
                 })}
               </div>
-              <p className="text-xs text-on-surface-variant">Outstanding total by token</p>
+              <p className="text-xs text-on-surface-variant">
+                {t('moneyFlows.payer.outstandingTotal')}
+              </p>
             </div>
           </div>
         </section>
@@ -360,7 +386,8 @@ function PayerDashboardContent() {
                     : 'bg-surface-container text-on-surface-variant'
                 }`}
               >
-                {tab} ({invoices.filter((invoice) => invoiceTab(invoice) === tab).length})
+                {t(`moneyFlows.payer.tabs.${tab}`)} (
+                {invoices.filter((invoice) => invoiceTab(invoice) === tab).length})
               </button>
             ))}
           </div>
@@ -369,20 +396,12 @@ function PayerDashboardContent() {
             <table className="w-full text-left">
               <thead className="bg-surface-container-low">
                 <tr>
-                  {[
-                    'Invoice ID',
-                    'Freelancer',
-                    'Amount',
-                    'Token',
-                    'Due Date',
-                    'State',
-                    'Action',
-                  ].map((header) => (
+                  {TABLE_COLUMNS.map((header) => (
                     <th
                       key={header}
                       className="px-6 py-4 text-xs font-bold uppercase text-on-surface-variant"
                     >
-                      {header}
+                      {t(`moneyFlows.payer.columns.${header}`)}
                     </th>
                   ))}
                 </tr>
@@ -397,7 +416,7 @@ function PayerDashboardContent() {
                 ) : loading ? (
                   <tr>
                     <td colSpan={7} className="px-6 py-10 text-center text-on-surface-variant">
-                      Loading invoices...
+                      {t('moneyFlows.payer.loading')}
                     </td>
                   </tr>
                 ) : (
@@ -415,37 +434,47 @@ function PayerDashboardContent() {
                           #{invoice.id.toString()}
                         </td>
                         <td className="px-6 py-5">
-                          <div className="font-mono text-sm">
+                          <div translate="no" className="font-mono text-sm">
                             {formatAddress(invoice.freelancer)}
                           </div>
-                          <div className="text-xs text-emerald-600">Reputation: 96%</div>
+                          <div className="text-xs text-emerald-600">
+                            {t('moneyFlows.payer.reputation', { score: 96 })}
+                          </div>
                         </td>
                         <td className="px-6 py-5 font-bold">
                           {token
-                            ? formatTokenAmount(invoice.amount, token)
+                            ? formatTokenAmount(invoice.amount, token, locale)
                             : invoice.amount.toString()}
                         </td>
                         <td className="px-6 py-5">
-                          {token ? <TokenIcon token={token} /> : 'TOKEN'}
+                          {token ? <TokenIcon token={token} /> : t('moneyFlows.common.token')}
                         </td>
                         <td className="px-6 py-5">
-                          <div>{formatDueDate(invoice.due_date)}</div>
+                          <div>{formatDueDate(invoice.due_date, locale)}</div>
                           {isOverdue(invoice) && (
-                            <div className="text-xs font-semibold text-red-600">Overdue</div>
+                            <div className="text-xs font-semibold text-red-600">
+                              {t('moneyFlows.payer.status.Overdue')}
+                            </div>
                           )}
-                          {meta && <div className="text-xs text-amber-600">{meta.timeout}</div>}
+                          {meta && (
+                            <div className="text-xs text-amber-600">{t(meta.timeoutKey)}</div>
+                          )}
                         </td>
                         <td className="px-6 py-5">
                           <StatusPill invoice={invoice} />
                           {meta && (
                             <div className="mt-2 space-y-1 text-xs text-on-surface-variant">
-                              <div>{meta.disputeDate}</div>
-                              <div>{meta.ruling}</div>
+                              <div>{formatDueDate(invoice.due_date, locale)}</div>
+                              <div>{t(meta.rulingKey)}</div>
                               <button
                                 onClick={() => navigator.clipboard?.writeText(meta.evidenceHash)}
                                 className="font-mono text-primary"
                               >
-                                Copy evidence {formatAddress(meta.evidenceHash)}
+                                <Trans
+                                  i18nKey="moneyFlows.payer.copyEvidence"
+                                  values={{ hash: formatAddress(meta.evidenceHash) }}
+                                  components={{ v: <span translate="no" /> }}
+                                />
                               </button>
                             </div>
                           )}
@@ -457,13 +486,15 @@ function PayerDashboardContent() {
                               disabled={settlingId === invoice.id.toString()}
                               className="rounded-lg bg-primary px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
                             >
-                              {settlingId === invoice.id.toString() ? 'Settling...' : 'Settle'}
+                              {settlingId === invoice.id.toString()
+                                ? t('moneyFlows.payer.settling')
+                                : t('moneyFlows.payer.settle')}
                             </button>
                           )}
                           {meta && (
                             <div className="flex flex-col items-end gap-2">
                               <Link href={meta.voteLink} className="text-xs font-bold text-primary">
-                                Governance vote
+                                {t('moneyFlows.payer.governanceVote')}
                               </Link>
                               {(invoice.status === 'Expired' || invoice.status === 'Defaulted') && (
                                 <button
@@ -477,7 +508,7 @@ function PayerDashboardContent() {
                                   }
                                   className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white"
                                 >
-                                  Appeal Default
+                                  {t('moneyFlows.payer.appeal')}
                                 </button>
                               )}
                             </div>
