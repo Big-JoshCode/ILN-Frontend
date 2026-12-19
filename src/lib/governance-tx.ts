@@ -66,7 +66,6 @@ import {
   GOVERNANCE_CONTRACT_CONFIGURED,
   GOVERNANCE_CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
 } from '@/constants';
 import { isCancellationError } from './transaction-lifecycle';
 import { ENTRYPOINT_MISSING_PATTERN } from '@/lib/contract/errors';
@@ -76,8 +75,9 @@ import {
   removePendingTransaction,
 } from './pending-transactions';
 import { describeGovernanceError } from '@/lib/contract/governance-errors';
+import { getRpcClient } from '@/utils/rpc-client';
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 
 /**
  * Governance mutation entry points on `iln_governance`.

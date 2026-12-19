@@ -12,13 +12,14 @@ import { useTransactionPreview } from '@/hooks/useTransactionPreview';
 import { applyInvoiceFilters, useInvoiceFilters } from '@/hooks/useInvoiceFilters';
 import { getAllInvoices, submitInvoice, Invoice } from '@/utils/soroban';
 import { formatUSDC, formatAddress } from '@/utils/format';
-import { rpc, TransactionBuilder } from '@stellar/stellar-sdk';
-import { RPC_URL, NETWORK_PASSPHRASE } from '@/constants';
+import { TransactionBuilder } from '@stellar/stellar-sdk';
+import { NETWORK_PASSPHRASE } from '@/constants';
+import { getRpcClient } from '@/utils/rpc-client';
 import { paginate, pageCountFor } from '@/utils/pagination';
 import { ExportButton } from '@/components/ExportButton';
 import { formatDueDate, toUnixTimestamp } from '@/utils/dates';
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 
 /** Maximum invoice rows shown per page on the freelancer dashboard (#13). */
 const INVOICES_PER_PAGE = 20;

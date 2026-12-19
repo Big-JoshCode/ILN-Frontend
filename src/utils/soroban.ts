@@ -14,7 +14,6 @@ import {
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
   TESTNET_XLM_TOKEN_ID,
@@ -24,10 +23,11 @@ import { parseFundingAllocation, type FundingAllocation } from './funding-alloca
 import { fetchNativeXlmBalance } from '@/lib/horizonClient';
 import { normalizeReferralCode } from './referrals';
 import { recordPendingTransaction, removePendingTransaction } from '@/lib/pending-transactions';
+import { getRpcClient } from './rpc-client';
 
 // ─── RPC & constants ──────────────────────────────────────────────────────────
 
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 const POLL_ATTEMPTS = 20;
 const ACCEPTED_SEND_STATUSES = new Set(['PENDING', 'DUPLICATE']);

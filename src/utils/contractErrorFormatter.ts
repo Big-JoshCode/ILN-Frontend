@@ -1,3 +1,5 @@
+import { RpcTimeoutError } from './rpc-client';
+
 export interface ContractErrorResult {
   code: string;
   message: string;
@@ -57,6 +59,15 @@ export function formatContractError(error: unknown): ContractErrorResult {
       code: 'SIMULATION_FAILED',
       message,
       userFriendlyMessage: 'Contract simulation failed. Please check transaction parameters.',
+      originalError: error,
+    };
+  }
+
+  if (error instanceof RpcTimeoutError || /RpcTimeoutError|timed out after \d+ ms/i.test(message)) {
+    return {
+      code: 'RPC_TIMEOUT',
+      message,
+      userFriendlyMessage: 'The network is slow to respond. Please try again in a moment.',
       originalError: error,
     };
   }

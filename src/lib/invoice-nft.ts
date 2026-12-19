@@ -11,7 +11,8 @@ import {
 } from '@stellar/stellar-sdk';
 import { dedupedFetch, TTL } from '@/lib/horizonClient';
 import { getHorizonBaseUrl } from '@/lib/horizon';
-import { NETWORK_PASSPHRASE, NFT_CONTRACT_ID, NFT_EVENT_HINTS, RPC_URL } from '@/constants';
+import { NETWORK_PASSPHRASE, NFT_CONTRACT_ID, NFT_EVENT_HINTS } from '@/constants';
+import { getRpcClient } from '@/utils/rpc-client';
 
 export interface InvoiceNftTransfer {
   txHash: string;
@@ -69,7 +70,7 @@ function parseEventHints(raw: string): Record<HintType, string[]> {
 }
 
 const G_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
-const server = new rpc.Server(RPC_URL);
+const server = getRpcClient();
 const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 function isGAddress(value: unknown): value is string {
