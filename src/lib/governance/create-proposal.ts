@@ -106,7 +106,6 @@ type ProposalServer = Pick<
   rpc.Server,
   | 'getAccount'
   | 'simulateTransaction'
-  | 'prepareTransaction'
   | 'sendTransaction'
   | 'pollTransaction'
 >;
@@ -215,7 +214,9 @@ export async function submitCreateProposal({
   // ── awaiting_signature ───────────────────────────────────────────────────
   let prepared: Transaction;
   try {
-    prepared = (await server.prepareTransaction(tx)) as Transaction;
+    // The simulation already contains the resource footprint and fee. Assemble
+    // locally so signing does not trigger a second RPC simulation (#1518).
+    prepared = rpc.assembleTransaction(tx, simulation).build();
   } catch (error) {
     throw new CreateProposalError(
       'SIMULATION_FAILED',
