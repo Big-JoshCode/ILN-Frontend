@@ -80,12 +80,6 @@ export interface ReputationScore {
   last_activity_ledger?: number;
 }
 
-export interface ReputationEvent {
-  type: 'submitted' | 'paid' | 'defaulted' | 'score_updated';
-  timestamp: number;
-  score?: number;
-}
-
 export interface InsurancePoolInfo {
   balance: bigint;
   enrolled_count: number;
@@ -687,28 +681,6 @@ export async function getReputation(address: string): Promise<ReputationScore | 
   }
 }
 
-export async function getReputationEvents(address: string): Promise<ReputationEvent[]> {
-  try {
-    const params: xdr.ScVal[] = [Address.fromString(address).toScVal()];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_reputation_events', params)
-    );
-    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) return [];
-    const native = scValToNative(callResult.result.retval);
-    if (!Array.isArray(native)) return [];
-
-    return native
-      .map((event) => ({
-        type: String(event.type ?? event.event ?? 'score_updated') as ReputationEvent['type'],
-        timestamp: Number(event.timestamp ?? event.ledger_time ?? 0),
-        score: event.score === undefined ? undefined : Number(event.score),
-      }))
-      .filter((event) => Number.isFinite(event.timestamp) && event.timestamp > 0);
-  } catch {
-    return [];
-  }
-}
-
 export interface TopPayer {
   address: string;
   score: number;
@@ -838,6 +810,8 @@ export async function getTopLPs(limit = 50): Promise<TopLP[]> {
 // ─── Read: protocol status ───────────────────────────────────────────────────
 
 export interface ProtocolStatus {
+  /** `unknown` when the pause status could not be read; treat as paused for gating. */
+  state: 'active' | 'paused' | 'unknown';
   paused: boolean;
   paused_at?: number;
   paused_by?: string;
@@ -851,17 +825,20 @@ export async function getProtocolStatus(): Promise<ProtocolStatus> {
     );
     if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
       const native = scValToNative(callResult.result.retval);
+      const paused = Boolean(native?.paused ?? native?.is_paused ?? false);
       return {
-        paused: Boolean(native?.paused ?? native?.is_paused ?? false),
+        state: paused ? 'paused' : 'active',
+        paused,
         paused_at: native?.paused_at ? Number(native.paused_at) : undefined,
         paused_by: native?.paused_by ? String(native.paused_by) : undefined,
         reason: native?.reason ? String(native.reason) : undefined,
       };
     }
   } catch {
-    // Contract may not have get_protocol_status yet — fall back to unpaused.
+    // Fall through: an unreadable status is treated as unknown, never as active.
   }
-  return { paused: false };
+  // Fail closed: an unreadable pause status is reported as unknown and gated like paused.
+  return { state: 'unknown', paused: true };
 }
 
 // ─── Read: admin action history ──────────────────────────────────────────────
@@ -875,28 +852,30 @@ export interface AdminAction {
   tx_hash?: string;
 }
 
+/**
+ * Reads the on-chain admin action log via `get_recent_admin_actions(limit)`.
+ * Throws when the read fails so callers can show an error state rather than an empty log.
+ */
 export async function getAdminActions(limit: number = 50): Promise<AdminAction[]> {
-  try {
-    const params: xdr.ScVal[] = [nativeToScVal(limit, { type: 'u32' })];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_admin_actions', params)
-    );
-    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
-      const native = scValToNative(callResult.result.retval);
-      if (!Array.isArray(native)) return [];
-      return native.map((entry) => ({
-        id: String(entry.id ?? entry.action_id ?? ''),
-        action_type: String(entry.action_type ?? entry.type ?? 'unknown'),
-        actor: String(entry.actor ?? entry.admin ?? entry.address ?? ''),
-        timestamp: Number(entry.timestamp ?? entry.ts ?? 0),
-        details: String(entry.details ?? entry.description ?? ''),
-        tx_hash: entry.tx_hash ? String(entry.tx_hash) : undefined,
-      }));
-    }
-  } catch {
-    // Contract may not have get_admin_actions yet — fall back to empty list.
+  const params: xdr.ScVal[] = [nativeToScVal(limit, { type: 'u32' })];
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_recent_admin_actions', params)
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error('Admin action history is unavailable.');
   }
-  return [];
+  const native = scValToNative(callResult.result.retval);
+  if (!Array.isArray(native)) {
+    throw new Error('Admin action history returned an unexpected shape.');
+  }
+  return native.map((entry) => ({
+    id: String(entry.id ?? entry.action_id ?? ''),
+    action_type: String(entry.action_type ?? entry.type ?? 'unknown'),
+    actor: String(entry.actor ?? entry.admin ?? entry.address ?? ''),
+    timestamp: Number(entry.timestamp ?? entry.ts ?? 0),
+    details: String(entry.details ?? entry.description ?? ''),
+    tx_hash: entry.tx_hash ? String(entry.tx_hash) : undefined,
+  }));
 }
 
 // ─── Write: fund invoice ──────────────────────────────────────────────────────
@@ -1787,32 +1766,25 @@ export async function convertInvoiceToken(
 
 // ─── Insurance Pool functions ───────────────────────────────────────────────
 
+/**
+ * Reads insurance pool info. There is no fallback: when the read fails this throws,
+ * so the UI shows an unavailable state instead of fabricated pool numbers.
+ * TODO(#1460): resolve the pool address via `get_insurance_pool` on CONTRACT_ID and call the
+ * insurance_pool contract's methods; those method names are not in this repo's bindings yet.
+ */
 export async function getInsurancePoolInfo(): Promise<InsurancePoolInfo> {
-  try {
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'get_insurance_info', [])
-    );
-    if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
-      // Fallback for demo if contract method not yet deployed
-      return {
-        balance: BigInt(500000000000), // 50,000 USDC
-        enrolled_count: 12,
-        premium_rate: 50, // 0.5%
-      };
-    }
-    const native = scValToNative(callResult.result.retval);
-    return {
-      balance: BigInt(native.balance ?? 0),
-      enrolled_count: Number(native.enrolled_count ?? 0),
-      premium_rate: Number(native.premium_rate ?? 0),
-    };
-  } catch {
-    return {
-      balance: BigInt(500000000000),
-      enrolled_count: 12,
-      premium_rate: 50,
-    };
+  const callResult = await server.simulateTransaction(
+    buildReadTransaction(CONTRACT_ID, 'get_insurance_info', [])
+  );
+  if (!rpc.Api.isSimulationSuccess(callResult) || !callResult.result?.retval) {
+    throw new Error('Insurance pool info is unavailable.');
   }
+  const native = scValToNative(callResult.result.retval);
+  return {
+    balance: BigInt(native.balance ?? 0),
+    enrolled_count: Number(native.enrolled_count ?? 0),
+    premium_rate: Number(native.premium_rate ?? 0),
+  };
 }
 
 export async function getLPInsuranceStatus(lpAddress: string): Promise<boolean> {
