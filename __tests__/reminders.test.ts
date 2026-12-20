@@ -46,6 +46,8 @@ vi.mock('@/lib/notifications', () => ({
 }));
 import { getNotificationsServiceStatus } from '@/lib/notifications';
 
+const CRON_SECRET = 'test-cron-secret-at-least-32-characters';
+
 describe('/api/reminders API route', () => {
   let mockSupabase: any;
   const VALID_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
@@ -67,7 +69,7 @@ describe('/api/reminders API route', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.CRON_SECRET = 'test-secret';
+    process.env.CRON_SECRET = CRON_SECRET;
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.UNSUBSCRIBE_TOKEN_SECRET = 'a-sufficiently-long-secret-key-for-tests';
 
@@ -223,16 +225,39 @@ describe('/api/reminders API route', () => {
       expect(body.error).toBe('Unauthorized');
     });
 
+    it('returns 503 when CRON_SECRET is unset, even for "Bearer undefined"', async () => {
+      delete process.env.CRON_SECRET;
+      const response = await GET(makeGetRequest({ authorization: 'Bearer undefined' }));
+
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toBe('cron_not_configured');
+      expect(mockSupabase.from).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 when CRON_SECRET is shorter than 32 characters', async () => {
+      process.env.CRON_SECRET = 'short';
+      const response = await GET(makeGetRequest({ authorization: 'Bearer short' }));
+
+      expect(response.status).toBe(503);
+    });
+
+    it('proceeds with the correct secret', async () => {
+      mockSupabase.eq.mockResolvedValueOnce({ data: [], error: null });
+      const response = await GET(makeGetRequest({ authorization: `Bearer ${CRON_SECRET}` }));
+
+      expect(response.status).toBe(200);
+    });
+
     it('returns 429 after exceeding the per-IP request limit for authorized requests', async () => {
       mockSupabase.eq.mockResolvedValue({ data: [], error: null });
       const ip = '203.0.113.31';
 
       for (let i = 0; i < 10; i += 1) {
-        const response = await GET(makeGetRequest({ authorization: 'Bearer test-secret' }, ip));
+        const response = await GET(makeGetRequest({ authorization: `Bearer ${CRON_SECRET}` }, ip));
         expect(response.status).toBe(200);
       }
 
-      const limited = await GET(makeGetRequest({ authorization: 'Bearer test-secret' }, ip));
+      const limited = await GET(makeGetRequest({ authorization: `Bearer ${CRON_SECRET}` }, ip));
       expect(limited.status).toBe(429);
     });
 
@@ -272,7 +297,7 @@ describe('/api/reminders API route', () => {
       mockSupabase.insert.mockResolvedValue({ error: null });
 
       const req = new NextRequest('http://localhost/api/reminders', {
-        headers: { authorization: 'Bearer test-secret' },
+        headers: { authorization: `Bearer ${CRON_SECRET}` },
       });
 
       const response = await GET(req);
@@ -335,7 +360,7 @@ describe('/api/reminders API route', () => {
       mockSupabase.maybeSingle.mockResolvedValue({ data: null, error: null });
 
       const req = new NextRequest('http://localhost/api/reminders', {
-        headers: { authorization: 'Bearer test-secret' },
+        headers: { authorization: `Bearer ${CRON_SECRET}` },
       });
 
       const response = await GET(req);
@@ -374,7 +399,7 @@ describe('/api/reminders API route', () => {
       });
 
       const req = new NextRequest('http://localhost/api/reminders', {
-        headers: { authorization: 'Bearer test-secret' },
+        headers: { authorization: `Bearer ${CRON_SECRET}` },
       });
 
       const response = await GET(req);
