@@ -48,7 +48,7 @@ describe('/api/feedback API route', () => {
   });
 
   describe('valid submission', () => {
-    it('creates a GitHub issue and returns success with the issue URL', async () => {
+    it('creates a GitHub issue without leaking the email and returns success', async () => {
       fetchMock.mockResolvedValue({
         ok: true,
         status: 201,
@@ -60,10 +60,7 @@ describe('/api/feedback API route', () => {
       const body = await response.json();
 
       expect(response.status).toBe(200);
-      expect(body).toEqual({
-        success: true,
-        issueUrl: 'https://github.com/test-owner/test-repo/issues/42',
-      });
+      expect(body).toEqual({ success: true });
 
       expect(fetchMock).toHaveBeenCalledWith(
         'https://api.github.com/repos/test-owner/test-repo/issues',
@@ -76,6 +73,35 @@ describe('/api/feedback API route', () => {
       const requestBody = JSON.parse(options.body);
       expect(requestBody.title).toBe('[Feedback] Bug: 5 stars');
       expect(requestBody.labels).toEqual(['feedback', 'bug']);
+      expect(requestBody.body).not.toContain('tester@example.com');
+      expect(requestBody.body).not.toContain('Contact Email');
+      expect(requestBody.body).toContain('**Contact reference:**');
+    });
+
+    it('renders feedback with fences, mentions, and images inert', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 201,
+        headers: new Headers(),
+        json: async () => ({ html_url: 'https://github.com/test-owner/test-repo/issues/44' }),
+      });
+      const hostile = '```\n@org/team look ![](https://tracker.example/pixel.png)\n```';
+
+      const response = await POST(makeRequest({ ...validPayload, feedback: hostile }));
+      expect(response.status).toBe(200);
+
+      const [, options] = fetchMock.mock.calls[0];
+      const issueBody: string = JSON.parse(options.body).body;
+      // Fence is longer than the longest backtick run in the input (4).
+      expect(issueBody).toContain('`````text');
+      const fenceLines = issueBody.split('\n').filter((line) => /^`{3,}text?$/.test(line));
+      expect(fenceLines.some((line) => line.startsWith('`````'))).toBe(true);
+      // Mentions are neutralized inside the fenced block.
+      expect(issueBody).toContain('@\u200b' + 'org/team');
+      expect(issueBody).not.toMatch(/(^|\s)@org\/team/);
+      // The image markdown stays inside the fenced block, so GitHub will not render it.
+      expect(issueBody).toContain('![](https://tracker.example/pixel.png)');
+      expect(issueBody).not.toContain('tester@example.com');
     });
 
     it('still returns a clear success state when GitHub is not configured', async () => {
