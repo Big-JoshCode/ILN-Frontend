@@ -1,10 +1,11 @@
 import type { NextConfig } from 'next';
 import withPWA from 'next-pwa';
 import { withSentryConfig } from '@sentry/nextjs';
-import { assertNoPublicIndexerSecrets } from './src/lib/indexer/env-guard';
+import { validateNetworkConfig } from './src/lib/security/networkConfig';
+import { buildConnectSrc } from './src/lib/security/csp';
 
-// Fail the build before Next.js can inline an indexer credential into browser bundles.
-assertNoPublicIndexerSecrets();
+// Reject incoherent mainnet deployments during `next build`.
+validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
 
 const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
   reactStrictMode: true,
@@ -49,12 +50,22 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
         headers: [
           {
             key: 'Content-Security-Policy',
-            value: [
-              "default-src 'none'",
-              "frame-ancestors 'none'",
-              "base-uri 'none'",
-              "form-action 'none'",
-            ].join('; '),
+            value: `
+              default-src 'self';
+              script-src 'self' 'unsafe-inline' 'unsafe-eval' *.vercel.app;
+              style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+              font-src 'self' https://fonts.gstatic.com;
+              img-src 'self' data: https:;
+              media-src 'self';
+              connect-src ${buildConnectSrc(process.env, process.env.NODE_ENV === 'production')};
+              frame-ancestors 'none';
+              object-src 'none';
+              base-uri 'self';
+              form-action 'self';
+              upgrade-insecure-requests;
+            `
+              .replace(/\s+/g, ' ')
+              .trim(),
           },
           {
             key: 'X-Content-Type-Options',

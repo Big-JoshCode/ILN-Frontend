@@ -36,6 +36,14 @@ written to `localStorage` using AES-GCM (256-bit) via the Web Crypto API
 - Decryption failures are treated as invalid entries and skipped, so corrupted
   or cross-session ciphertext never surfaces in the UI.
 
+This is session-scoped encryption, not encryption derived from a wallet
+signature. The random AES key is stored in the same browser profile's
+`sessionStorage`; anyone who can read that storage (including same-origin
+script injection or browser profile access during the session) can decrypt the
+address field. A copied `localStorage` value without the session key is not
+decryptable. Nicknames and record metadata remain plaintext. Do not describe
+this as protection from an active browser attacker or as end-to-end encryption.
+
 ## Expiry
 
 Every address-book entry receives a `retentionAt` timestamp equal to
