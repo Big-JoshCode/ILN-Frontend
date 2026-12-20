@@ -54,16 +54,46 @@ export function checkRateLimit(key: string, limit: number, windowMs: number): Ra
   return { allowed: true, retryAfterSeconds: 0 };
 }
 
+const UNKNOWN_CLIENT = 'unknown';
+
 /**
- * Best-effort client identifier for rate limiting. Falls back to a constant
- * bucket key when no forwarding headers are present (e.g. local dev).
+ * Client identifier for rate limiting.
+ *
+ * Proxies append to `X-Forwarded-For`, so its leftmost entries are whatever the
+ * client sent and are never trusted. The key comes from, in order:
+ *
+ * 1. `TRUSTED_PROXY_HOPS=N`: the Nth `X-Forwarded-For` entry from the right.
+ *    `0` trusts no header.
+ * 2. On Vercel (`VERCEL=1`): `x-vercel-forwarded-for`, then `x-real-ip`, which
+ *    the platform sets itself.
+ * 3. Otherwise one trusted hop: the rightmost `X-Forwarded-For` entry, then
+ *    `x-real-ip`.
+ *
+ * Requests with no trusted value share the `unknown` bucket.
  */
 export function getClientKey(req: Request): string {
-  const forwardedFor = req.headers.get('x-forwarded-for');
-  if (forwardedFor) return forwardedFor.split(',')[0]!.trim();
+  const configured = process.env.TRUSTED_PROXY_HOPS?.trim();
+  if (configured) {
+    const hops = Number(configured);
+    if (!Number.isInteger(hops) || hops < 1) return UNKNOWN_CLIENT;
+    return forwardedHop(req, hops) ?? UNKNOWN_CLIENT;
+  }
 
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
+  if (process.env.VERCEL === '1') {
+    return (
+      headerValue(req, 'x-vercel-forwarded-for') ?? headerValue(req, 'x-real-ip') ?? UNKNOWN_CLIENT
+    );
+  }
 
-  return 'unknown';
+  return forwardedHop(req, 1) ?? headerValue(req, 'x-real-ip') ?? UNKNOWN_CLIENT;
+}
+
+function headerValue(req: Request, name: string): string | null {
+  return req.headers.get(name)?.trim() || null;
+}
+
+/** The `X-Forwarded-For` entry `hops` positions from the right. */
+function forwardedHop(req: Request, hops: number): string | null {
+  const entries = req.headers.get('x-forwarded-for')?.split(',') ?? [];
+  return entries[entries.length - hops]?.trim() || null;
 }
