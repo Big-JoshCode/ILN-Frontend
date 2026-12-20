@@ -341,6 +341,11 @@ curl "http://localhost:3000/api/leaderboard?type=lp&period=30d&limit=10"
   per-instance fixed window - it does not share state across serverless instances or regions, so it should be
   treated as defense-in-depth rather than a hard guarantee. If stricter enforcement becomes necessary (e.g. under
   active abuse), replace it with a shared store such as Upstash Redis.
+- The client IP is never taken from the leftmost `X-Forwarded-For` entry, which the caller controls. With
+  `TRUSTED_PROXY_HOPS=N` it is the Nth entry from the right (`0` trusts no header). Without it, Vercel deployments
+  use `x-vercel-forwarded-for` (then `x-real-ip`), which the platform sets itself, and other deployments assume one
+  proxy and use the rightmost entry (then `x-real-ip`). Requests with no trusted value share one `unknown` bucket.
+  A server reachable without a proxy should set `TRUSTED_PROXY_HOPS=0`.
 - The reminders `GET` route additionally requires `CRON_SECRET`; treat it as a privileged endpoint and keep it
   behind a scheduler rather than exposing it to end users.
 - The feedback route inherits GitHub API rate limits and returns a `429` response if the upstream API refuses the request.
