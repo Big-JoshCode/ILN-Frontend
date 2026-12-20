@@ -17,8 +17,8 @@ interface WalletSelectionModalProps {
 
 /**
  * Wallet selection modal (#2): lets the user choose between Freighter and
- * WalletConnect. Freighter connects immediately; WalletConnect shows a pairing
- * QR when configured, or an honest "unavailable" state otherwise.
+ * WalletConnect. Freighter connects immediately. WalletConnect stays disabled
+ * with an explanation until a real SDK adapter is integrated (#1464).
  */
 export default function WalletSelectionModal({
   onClose,
@@ -26,8 +26,10 @@ export default function WalletSelectionModal({
   onSelectWalletConnect,
   initialWalletConnectView = false,
 }: WalletSelectionModalProps) {
-  const [showWalletConnect, setShowWalletConnect] = useState(initialWalletConnectView);
   const walletConnectReady = isWalletConnectConfigured();
+  const [showWalletConnect, setShowWalletConnect] = useState(
+    initialWalletConnectView && walletConnectReady
+  );
   const pairingUri = walletConnectReady ? safePairingUri() : null;
   const modalRef = useFocusTrap<HTMLDivElement>(true, onClose);
 
@@ -69,6 +71,7 @@ export default function WalletSelectionModal({
             <button
               type="button"
               onClick={() => {
+                if (!walletConnectReady) return;
                 onSelectWalletConnect();
                 setShowWalletConnect(true);
               }}
@@ -86,9 +89,8 @@ export default function WalletSelectionModal({
 
             {!walletConnectReady ? (
               <p className="rounded-lg bg-surface-container-low px-3 py-2 text-xs text-on-surface-variant">
-                WalletConnect is not configured in this environment. Set
-                <code className="mx-1">NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</code>
-                to enable mobile and hardware-wallet pairing.
+                WalletConnect is not available yet. Use Freighter until the WalletConnect SDK
+                integration ships.
               </p>
             ) : null}
           </div>

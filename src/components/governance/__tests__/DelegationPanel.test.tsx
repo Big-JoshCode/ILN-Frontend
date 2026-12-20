@@ -7,7 +7,7 @@ const mockIsValidStellarAddress = vi.fn();
 const mockGetVotingPower = vi.fn();
 const mockGetDelegationInfo = vi.fn();
 const mockDelegateVotingPower = vi.fn();
-const mockResolveFederatedAddress = vi.fn();
+const mockResolveStellarAddressFromName = vi.fn();
 const mockExecute = vi.fn();
 
 const VALID_DELEGATE = 'GBQD2MXHXD2SRHRQZRZ5JZ4UNLMTMLZNNDJHCQXIJXE2ANBV5IDWB2XK';
@@ -32,7 +32,8 @@ vi.mock('@/utils/governance', () => ({
 }));
 
 vi.mock('@/utils/federation', () => ({
-  resolveFederatedAddress: (...args: unknown[]) => mockResolveFederatedAddress(...args),
+  resolveStellarAddressFromName: (...args: unknown[]) =>
+    mockResolveStellarAddressFromName(...args),
 }));
 
 vi.mock('@/context/WalletContext', () => ({
@@ -53,6 +54,9 @@ vi.mock('@/hooks/useTransaction', () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockIsValidStellarAddress.mockImplementation(
+    (addr: string) => typeof addr === 'string' && /^G[A-Z2-7]{55}$/.test(addr)
+  );
   mockGetDelegationInfo.mockResolvedValue({
     delegatedTo: null,
     delegatedAmount: 0,
@@ -71,94 +75,70 @@ describe('DelegationPanel', () => {
   });
 
   it('validates stellar addresses', async () => {
-    mockIsValidStellarAddress.mockReturnValue(true);
     render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: VALID_DELEGATE } });
-      await waitFor(() => {
-        expect(mockIsValidStellarAddress).toHaveBeenCalled();
-      });
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: VALID_DELEGATE } });
+    await waitFor(() => {
+      expect(mockIsValidStellarAddress).toHaveBeenCalled();
+    });
   });
 
-  it('resolves federated addresses', async () => {
-    mockResolveFederatedAddress.mockResolvedValue(RESOLVED_DELEGATE);
+  it('resolves federation names with the name->account resolver', async () => {
+    mockResolveStellarAddressFromName.mockResolvedValue(RESOLVED_DELEGATE);
     render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: 'user*example.com' } });
-      await waitFor(() => {
-        expect(mockResolveFederatedAddress).toHaveBeenCalledWith('user*example.com');
-      });
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: 'user*example.com' } });
+    await waitFor(() => {
+      expect(mockResolveStellarAddressFromName).toHaveBeenCalledWith('user*example.com');
+      expect(screen.getByText(RESOLVED_DELEGATE)).toBeInTheDocument();
+    });
   });
 
-  it('disables delegate button when address is invalid', async () => {
-    mockIsValidStellarAddress.mockReturnValue(false);
+  it('shows an inline error when federation resolution fails', async () => {
+    mockResolveStellarAddressFromName.mockRejectedValue(new Error('Resolution failed'));
     render(<DelegationPanel />);
-    const delegateButton = screen.queryByRole('button', { name: /delegate|confirm/i });
-    if (delegateButton) {
-      expect(delegateButton).toBeDisabled();
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: 'user*invalid.com' } });
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Resolution failed');
+    });
+  });
+
+  it('disables delegate button when address is invalid', () => {
+    render(<DelegationPanel />);
+    const delegateButton = screen.getByRole('button', { name: /delegate/i });
+    expect(delegateButton).toBeDisabled();
   });
 
   it('enables delegate button when address is valid', async () => {
-    mockIsValidStellarAddress.mockReturnValue(true);
     render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: VALID_DELEGATE } });
-      await waitFor(() => {
-        const delegateButton = screen.queryByRole('button', { name: /delegate|confirm/i });
-        if (delegateButton && !delegateButton.hasAttribute('disabled')) {
-          expect(delegateButton).not.toBeDisabled();
-        }
-      });
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: VALID_DELEGATE } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /delegate/i })).not.toBeDisabled();
+    });
   });
 
   it('executes delegation transaction on submit', async () => {
-    mockIsValidStellarAddress.mockReturnValue(true);
-    mockExecute.mockResolvedValue(true);
+    mockExecute.mockResolvedValue({ ok: true });
     render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: VALID_DELEGATE } });
-      await waitFor(() => {
-        const delegateButton = screen.queryByRole('button', { name: /delegate|confirm/i });
-        if (delegateButton && !delegateButton.hasAttribute('disabled')) {
-          fireEvent.click(delegateButton);
-          expect(mockExecute).toHaveBeenCalled();
-        }
-      });
-    }
-  });
-
-  it('displays error on federation resolution failure', async () => {
-    mockResolveFederatedAddress.mockRejectedValue(new Error('Resolution failed'));
-    render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: 'user*invalid.com' } });
-      await waitFor(() => {
-        expect(mockResolveFederatedAddress).toHaveBeenCalled();
-      });
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: VALID_DELEGATE } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /delegate/i })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /delegate/i }));
+    await waitFor(() => {
+      expect(mockExecute).toHaveBeenCalled();
+    });
   });
 
   it('detects and prevents delegation cycles', async () => {
-    mockIsValidStellarAddress.mockReturnValue(true);
     render(<DelegationPanel />);
-    const input = screen.getByPlaceholderText(/address|delegate/i) || screen.getByRole('textbox');
-    if (input) {
-      fireEvent.change(input, { target: { value: VALID_DELEGATE } });
-      await waitFor(() => {
-        const delegateButton = screen.queryByRole('button', { name: /delegate|confirm/i });
-        if (delegateButton) {
-          expect(delegateButton).toBeInTheDocument();
-        }
-      });
-    }
+    const input = screen.getByPlaceholderText(/Stellar address/);
+    fireEvent.change(input, { target: { value: VALID_DELEGATE } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /delegate/i })).toBeInTheDocument();
+    });
   });
 });

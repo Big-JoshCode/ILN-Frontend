@@ -2,10 +2,13 @@ import type { NextConfig } from 'next';
 import withPWA from 'next-pwa';
 import { withSentryConfig } from '@sentry/nextjs';
 import { validateNetworkConfig } from './src/lib/security/networkConfig';
+import { validateWalletConnectConfig } from './src/lib/security/walletConnectGuard';
 import { buildConnectSrc } from './src/lib/security/csp';
 
 // Reject incoherent mainnet deployments during `next build`.
 validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
+// Reject enabling WalletConnect while only the stripped connector stub exists (#1464).
+validateWalletConnectConfig(process.env, process.env.NODE_ENV === 'production');
 
 const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
   reactStrictMode: true,

@@ -19,7 +19,8 @@ The **ILN-Frontend** web application interacts with Soroban smart contracts, dec
 - **Common Wallet Interface**: All wallet providers (Freighter and WalletConnect v2) conform strictly to the unified `WalletContextType` interface.
 - **Transaction Preview Hardening**: Every transaction XDR is inspected and validated before forwarding to wallet signers.
 - **Provider Security Checklist**:
-  - [x] Provider credentials (`NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID`) validated at runtime.
+  - [x] WalletConnect stub removed from production code (#1464); the option stays disabled until a real SDK adapter ships (see `docs/walletconnect-integration-design.md`).
+  - [x] Build guard rejects `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in production builds while no real adapter exists.
   - [x] Unconfigured state surfaced honestly without fake success.
   - [x] Clear session lifecycle methods (`disconnect`, `connect`, `signTx`).
   - [x] Isolated signer execution without cross-contamination between wallet providers.

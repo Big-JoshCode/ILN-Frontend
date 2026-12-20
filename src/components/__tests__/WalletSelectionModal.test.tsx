@@ -4,7 +4,7 @@ import WalletSelectionModal from '../WalletSelectionModal';
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe('WalletSelectionModal (#2)', () => {
+describe('WalletSelectionModal (#2, #1464)', () => {
   it('offers Freighter and WalletConnect options', () => {
     render(
       <WalletSelectionModal
@@ -30,8 +30,7 @@ describe('WalletSelectionModal (#2)', () => {
     expect(onSelectFreighter).toHaveBeenCalledTimes(1);
   });
 
-  it('disables WalletConnect and explains when it is not configured', () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', '');
+  it('disables WalletConnect and explains why it is unavailable', () => {
     render(
       <WalletSelectionModal
         onClose={vi.fn()}
@@ -40,23 +39,10 @@ describe('WalletSelectionModal (#2)', () => {
       />
     );
     expect(screen.getByRole('button', { name: /walletconnect/i })).toBeDisabled();
-    expect(screen.getByText(/not configured/i)).toBeInTheDocument();
+    expect(screen.getByText(/not available yet/i)).toBeInTheDocument();
   });
 
-  it('shows a pairing QR when WalletConnect is configured and selected', () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'proj123');
-    render(
-      <WalletSelectionModal
-        onClose={vi.fn()}
-        onSelectFreighter={vi.fn()}
-        onSelectWalletConnect={vi.fn()}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: /walletconnect/i }));
-    expect(screen.getByText(/scan with a walletconnect wallet/i)).toBeInTheDocument();
-  });
-
-  it('persists the WalletConnect provider preference when selected', () => {
+  it('keeps WalletConnect disabled when a project id is set without a real adapter', () => {
     vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'proj123');
     const onSelectWalletConnect = vi.fn();
     render(
@@ -66,7 +52,10 @@ describe('WalletSelectionModal (#2)', () => {
         onSelectWalletConnect={onSelectWalletConnect}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /walletconnect/i }));
-    expect(onSelectWalletConnect).toHaveBeenCalledTimes(1);
+    const button = screen.getByRole('button', { name: /walletconnect/i });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(onSelectWalletConnect).not.toHaveBeenCalled();
+    expect(screen.queryByText(/scan with a walletconnect wallet/i)).not.toBeInTheDocument();
   });
 });

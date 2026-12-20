@@ -1,85 +1,56 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
-  isWalletConnectConfigured,
+  __setWalletConnectTestAdapter,
+  connectWalletConnect,
+  disconnectWalletConnect,
+  getWalletConnectAddress,
   getWalletConnectPairingUri,
+  isWalletConnectConfigured,
+  isWalletConnectConnected,
+  signTransactionWithWalletConnect,
   WalletConnectUnavailableError,
 } from '../walletConnect';
+import {
+  resetWalletConnectTestAdapter,
+  setWalletConnectMock,
+  setWalletConnectTestAddress,
+} from '@/test-utils/walletConnect';
 
 afterEach(() => {
-  vi.unstubAllEnvs();
+  resetWalletConnectTestAdapter();
+  __setWalletConnectTestAdapter(null);
 });
 
-describe('walletConnect connector (#2)', () => {
-  it('reports unavailable when no project id is configured', () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', '');
+describe('walletConnect connector (#1464)', () => {
+  it('is disabled in production builds even when a project id is set', () => {
     expect(isWalletConnectConfigured()).toBe(false);
     expect(() => getWalletConnectPairingUri()).toThrow(WalletConnectUnavailableError);
   });
 
-  it('produces a pairing URI when configured', () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'proj123');
-    expect(isWalletConnectConfigured()).toBe(true);
-    expect(getWalletConnectPairingUri()).toBe('wc:proj123@2?relay-protocol=irn');
-  });
-
-  it('treats a whitespace-only project id as unconfigured', () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', '   ');
-    expect(isWalletConnectConfigured()).toBe(false);
-  });
-
-  it('handles connect, session retrieval, and disconnect', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'proj123');
-    const uriCallback = vi.fn();
-    const session = await (
-      await import('../walletConnect')
-    ).connectWalletConnect({
-      address: 'GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
-      uriCallback,
-    });
-    expect(uriCallback).toHaveBeenCalledWith('wc:proj123@2?relay-protocol=irn');
-    expect(session.address).toBe('GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456');
-
-    const { isWalletConnectConnected, getWalletConnectAddress, disconnectWalletConnect } =
-      await import('../walletConnect');
-    expect(isWalletConnectConnected()).toBe(true);
-    expect(getWalletConnectAddress()).toBe('GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456');
-
-    await disconnectWalletConnect();
+  it('refuses to connect without a real adapter', async () => {
+    await expect(connectWalletConnect()).rejects.toThrow(WalletConnectUnavailableError);
     expect(isWalletConnectConnected()).toBe(false);
     expect(getWalletConnectAddress()).toBeNull();
   });
 
-  it('signs transaction with WalletConnect and supports mock handler', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'proj123');
-    const {
-      connectWalletConnect,
-      signTransactionWithWalletConnect,
-      setWalletConnectMock,
-      disconnectWalletConnect,
-    } = await import('../walletConnect');
-
-    await connectWalletConnect({
-      address: 'GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456',
-    });
-
-    const signed = await signTransactionWithWalletConnect('sample-xdr');
-    expect(signed).toBe('sample-xdr');
-
-    setWalletConnectMock(async (xdr) => `mock-signed-${xdr}`);
-    const customSigned = await signTransactionWithWalletConnect('custom-xdr');
-    expect(customSigned).toBe('mock-signed-custom-xdr');
-
-    setWalletConnectMock(null);
-    await disconnectWalletConnect();
-  });
-
-  it('throws on signTransaction when not connected', async () => {
-    const { signTransactionWithWalletConnect, disconnectWalletConnect } = await import(
-      '../walletConnect'
-    );
-    await disconnectWalletConnect();
+  it('never returns unsigned XDR from the production signer', async () => {
     await expect(signTransactionWithWalletConnect('tx-xdr')).rejects.toThrow(
       'WalletConnect session not connected'
     );
+  });
+
+  it('supports a test-only adapter for connect, sign, and disconnect', async () => {
+    setWalletConnectTestAddress('GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456');
+    const session = await connectWalletConnect();
+    expect(session.address).toBe('GBCONNECT1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ123456');
+    expect(isWalletConnectConnected()).toBe(true);
+    expect(getWalletConnectAddress()).toBe(session.address);
+
+    setWalletConnectMock(async (xdr) => `mock-signed-${xdr}`);
+    expect(await signTransactionWithWalletConnect('custom-xdr')).toBe('mock-signed-custom-xdr');
+
+    await disconnectWalletConnect();
+    expect(isWalletConnectConnected()).toBe(false);
+    expect(getWalletConnectAddress()).toBeNull();
   });
 });

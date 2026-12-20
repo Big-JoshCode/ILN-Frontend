@@ -51,10 +51,6 @@ export default defineConfig({
         timeout: process.env.CI ? 240_000 : 120_000,
         env: {
           NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING || 'enabled',
-          // WalletConnect (Issue 18) is implemented in WalletSelectionModal.
-          // Enable a project ID for the E2E server so the QR-pairing display
-          // path is exercised rather than only the "unconfigured" fallback.
-          NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: 'e2e-test-walletconnect-project',
         },
       },
 });

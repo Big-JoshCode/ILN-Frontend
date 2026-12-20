@@ -39,12 +39,16 @@ describe('WalletAddress', () => {
     expect(screen.getByTestId('wallet-address-skeleton')).toBeInTheDocument();
   });
 
-  it('renders the Federation address when one is returned', async () => {
+  it('renders the verified Federation name alongside the raw address', async () => {
     resolveFederatedAddress.mockResolvedValue('alice*iln.finance');
     render(<WalletAddress address={FULL_ADDRESS} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('wallet-address-display')).toHaveTextContent('alice*iln.finance')
-    );
+    await waitFor(() => {
+      const display = screen.getByTestId('wallet-address-display');
+      expect(display).toHaveTextContent('alice*iln.finance');
+      expect(display).toHaveTextContent(SHORT_ADDRESS);
+      expect(display).toHaveAttribute('title', FULL_ADDRESS);
+      expect(screen.getByTitle('Verified federation name')).toBeInTheDocument();
+    });
   });
 
   it('falls back to the truncated G-address when Federation is unavailable', async () => {

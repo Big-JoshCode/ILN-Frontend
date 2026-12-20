@@ -98,7 +98,7 @@ export interface WalletContextType {
   /** True when another tab changed the wallet session and this tab was cleared. */
   sessionConflict: boolean;
   connect: () => Promise<void>;
-  connectWalletConnect: (customAddress?: string) => Promise<void>;
+  connectWalletConnect: () => Promise<void>;
   disconnect: () => void;
   signTx: (txXdr: string) => Promise<string>;
   switchNetwork: () => Promise<void>;
@@ -830,14 +830,14 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
     }
   };
 
-  const connectWalletConnectProvider = async (customAddress?: string) => {
+  const connectWalletConnectProvider = async () => {
     setIsSelectingProvider(false);
     setError(null);
     setSessionConflict(false);
     const toastId = addToast({ type: 'pending', title: 'Connecting via WalletConnect...' });
 
     try {
-      const session = await connectWalletConnect({ address: customAddress });
+      const session = await connectWalletConnect();
       if (session?.address) {
         clearWalletDisconnectMarker();
         updateAddress(session.address);
@@ -1185,8 +1185,6 @@ export const WalletProvider: React.FC<WalletProviderProps> = ({
       setAuthSession(null);
       setAuthStatus('idle');
       setAuthError(null);
-      setSelectedProvider('walletconnect');
-      setStoredWalletProvider('walletconnect');
       void connectWalletConnectProvider();
     };
 

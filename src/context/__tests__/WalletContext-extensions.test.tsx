@@ -4,7 +4,11 @@ import { render, screen, act, fireEvent } from '@testing-library/react';
 import { WalletProvider, useWallet } from '../WalletContext';
 import { ToastProvider } from '../ToastContext';
 import * as freighterApi from '@stellar/freighter-api';
-import * as walletConnectModule from '@/lib/walletConnect';
+import {
+  resetWalletConnectTestAdapter,
+  setWalletConnectMock,
+  setWalletConnectTestAddress,
+} from '@/test-utils/walletConnect';
 
 vi.mock('@stellar/freighter-api', () => ({
   isConnected: vi.fn(),
@@ -21,19 +25,15 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
+const TEST_ADDRESS = 'GCWALLETCONNECTADDRESS123456789012345678901234567890';
+
 function Consumer() {
   const wallet = useWallet();
   return (
     <div>
       <span data-testid="address">{wallet.address ?? 'disconnected'}</span>
       <span data-testid="provider">{wallet.preferredWalletProvider ?? 'none'}</span>
-      <button
-        onClick={() =>
-          void wallet.connectWalletConnect('GCWALLETCONNECTADDRESS123456789012345678901234567890')
-        }
-      >
-        connect-wc
-      </button>
+      <button onClick={() => void wallet.connectWalletConnect()}>connect-wc</button>
       <button onClick={() => void wallet.disconnect()}>disconnect</button>
       <button onClick={() => void wallet.signTx('tx-payload')}>sign-tx</button>
       <button onClick={() => wallet.resetIdleTimer()}>reset-idle</button>
@@ -45,15 +45,18 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    resetWalletConnectTestAdapter();
+    setWalletConnectTestAddress(TEST_ADDRESS);
+    setWalletConnectMock(null);
     vi.mocked(freighterApi.getNetwork).mockResolvedValue('TESTNET' as any);
   });
 
   afterEach(() => {
+    resetWalletConnectTestAdapter();
     vi.useRealTimers();
   });
 
   it('connects via WalletConnect, stores address and signs transactions', async () => {
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'test-proj');
     render(
       <ToastProvider>
         <WalletProvider>
@@ -68,9 +71,7 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
       fireEvent.click(screen.getByText('connect-wc'));
     });
 
-    expect(screen.getByTestId('address').textContent).toBe(
-      'GCWALLETCONNECTADDRESS123456789012345678901234567890'
-    );
+    expect(screen.getByTestId('address').textContent).toBe(TEST_ADDRESS);
     expect(screen.getByTestId('provider').textContent).toBe('walletconnect');
 
     // Freighter signTransaction should not be called when provider is walletconnect
@@ -82,7 +83,6 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
 
   it('triggers idle timeout warning and auto-disconnects when idle', async () => {
     vi.useFakeTimers();
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'test-proj');
 
     render(
       <ToastProvider>
@@ -96,9 +96,7 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
       fireEvent.click(screen.getByText('connect-wc'));
     });
 
-    expect(screen.getByTestId('address').textContent).toBe(
-      'GCWALLETCONNECTADDRESS123456789012345678901234567890'
-    );
+    expect(screen.getByTestId('address').textContent).toBe(TEST_ADDRESS);
 
     // Fast-forward past warning threshold (3000ms)
     act(() => {
@@ -116,7 +114,6 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
 
   it('resets idle timer on user interaction before timeout occurs', async () => {
     vi.useFakeTimers();
-    vi.stubEnv('NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID', 'test-proj');
 
     render(
       <ToastProvider>
@@ -146,8 +143,6 @@ describe('WalletContext: WalletConnect & Idle Timeout Extensions', () => {
     });
 
     // Should still be connected because reset occurred
-    expect(screen.getByTestId('address').textContent).toBe(
-      'GCWALLETCONNECTADDRESS123456789012345678901234567890'
-    );
+    expect(screen.getByTestId('address').textContent).toBe(TEST_ADDRESS);
   });
 });

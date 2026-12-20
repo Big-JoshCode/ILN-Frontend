@@ -243,7 +243,8 @@ export default function FeedbackWidget() {
                     onChange={(e) => setEmail(e.target.value)}
                   />
                   <p className="text-xs text-on-surface-variant italic">
-                    We&apos;ll only use this if we need to follow up.
+                    We&apos;ll only use this if we need to follow up. Your email is stored
+                    privately and is never published in the public GitHub issue.
                   </p>
                 </div>
 

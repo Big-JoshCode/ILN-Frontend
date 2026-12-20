@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DelegationPanel } from '@/components/governance/DelegationPanel';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
-import { resolveFederatedAddress } from '@/utils/federation';
+import { resolveStellarAddressFromName } from '@/utils/federation';
 
 // Mock hooks and utils
 vi.mock('@/context/WalletContext', () => ({
@@ -15,7 +15,7 @@ vi.mock('@/hooks/useTransaction', () => ({
 }));
 
 vi.mock('@/utils/federation', () => ({
-  resolveFederatedAddress: vi.fn(),
+  resolveStellarAddressFromName: vi.fn(),
 }));
 
 const USER_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
@@ -79,7 +79,7 @@ describe('DelegationPanel', () => {
       loading: false,
       error: null,
     });
-    (resolveFederatedAddress as any).mockResolvedValue(RESOLVED_DELEGATE);
+    (resolveStellarAddressFromName as any).mockResolvedValue(RESOLVED_DELEGATE);
   });
 
   it('renders on-chain weight and balance after loading (no mock seed)', async () => {
@@ -103,7 +103,7 @@ describe('DelegationPanel', () => {
     fireEvent.change(input, { target: { value: 'alice*stellar.org' } });
 
     await waitFor(() => {
-      expect(resolveFederatedAddress).toHaveBeenCalledWith('alice*stellar.org');
+      expect(resolveStellarAddressFromName).toHaveBeenCalledWith('alice*stellar.org');
       expect(
         screen.getByText(
           new RegExp(`Ready to delegate to ${RESOLVED_DELEGATE.slice(0, 12)}`)
