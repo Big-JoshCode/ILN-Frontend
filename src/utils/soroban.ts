@@ -1502,9 +1502,11 @@ export async function submitInvoiceTransaction({
   }
 
   const simulatedInvoiceId = BigInt(scValToNative(simulated.result.retval));
-  const prepared = await server.prepareTransaction(tx);
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: 'submit_invoice' });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1516,7 +1518,10 @@ export async function submitInvoiceTransaction({
 
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: 'submit_invoice' });
+  }
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
   if (finalResult.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -1703,10 +1708,16 @@ export async function submitSignedTransaction({
   onStatus?: (stage: SubmissionProgress) => void;
   pendingLabel?: string;
 }): Promise<{ txHash: string }> {
-  const prepared = await server.prepareTransaction(tx);
+  const simulated = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(simulated)) {
+    throw new Error('Transaction simulation failed.');
+  }
+  const prepared = rpc.assembleTransaction(tx, simulated).build();
   const signedXdr = await signTx(prepared.toXDR());
   onStatus?.('signed');
   const signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE) as Transaction;
+  const localHash = signedTx.hash().toString('hex');
+  recordPendingTransaction({ hash: localHash, label: pendingLabel });
   const sent = await server.sendTransaction(signedTx);
 
   if (!sent.hash || !sent.status) {
@@ -1719,7 +1730,10 @@ export async function submitSignedTransaction({
   onStatus?.('submitted');
   // Recorded before polling so a reload during confirmation can still be
   // reconciled from network truth afterwards (#1143).
-  recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  if (sent.hash !== localHash) {
+    removePendingTransaction(localHash);
+    recordPendingTransaction({ hash: sent.hash, label: pendingLabel });
+  }
   onStatus?.('confirming');
 
   const finalResult = await server.pollTransaction(sent.hash, { attempts: POLL_ATTEMPTS });
