@@ -5,9 +5,7 @@ import { useParams } from 'next/navigation';
 import {
   getAllInvoices,
   getReputation,
-  getReputationEvents,
   type Invoice,
-  type ReputationEvent,
   type ReputationScore,
 } from '@/utils/soroban';
 import { resolveFederatedAddress } from '@/utils/federation';
@@ -29,16 +27,11 @@ interface ScoreHistoryPoint {
   timestamp: number;
 }
 
-function eventTimestampMs(event: ReputationEvent): number {
-  return event.timestamp > 10_000_000_000 ? event.timestamp : event.timestamp * 1000;
-}
-
 export default function ProfilePage() {
   const params = useParams<{ address: string }>();
   const address = params.address;
   const [resolvedAddress, setResolvedAddress] = useState<string>(address);
   const [reputation, setReputation] = useState<ReputationScore | null>(null);
-  const [reputationEvents, setReputationEvents] = useState<ReputationEvent[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,18 +44,16 @@ export default function ProfilePage() {
       setError(null);
 
       try {
-        const [resolved, allInvoices, score, events] = await Promise.all([
+        const [resolved, allInvoices, score] = await Promise.all([
           resolveFederatedAddress(address),
           getAllInvoices(),
           getReputation(address),
-          getReputationEvents(address),
         ]);
 
         if (cancelled) return;
         setResolvedAddress(resolved);
         setInvoices(allInvoices);
         setReputation(score);
-        setReputationEvents(events);
       } catch {
         if (!cancelled) {
           setError('Failed to load profile data.');
@@ -134,22 +125,9 @@ export default function ProfilePage() {
     };
   }, [payerInvoices, reputation, submittedInvoices.length]);
 
-  const scoreHistory = useMemo<ScoreHistoryPoint[]>(() => {
-    return reputationEvents
-      .filter((event) => typeof event.score === 'number')
-      .map((event) => {
-        const timestamp = eventTimestampMs(event);
-        return {
-          period: new Date(timestamp).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-          }),
-          score: event.score ?? 0,
-          timestamp,
-        };
-      })
-      .sort((a, b) => a.timestamp - b.timestamp);
-  }, [reputationEvents]);
+  // No indexed reputation-history source is wired yet (#1462), so the history is empty
+  // and the chart's empty state is shown rather than a fabricated series.
+  const scoreHistory: ScoreHistoryPoint[] = [];
 
   const lastActiveLabel = loading
     ? 'Loading...'
