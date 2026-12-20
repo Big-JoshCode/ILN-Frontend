@@ -14,7 +14,7 @@ import { isContractEventStreamingActive } from '@/lib/contract-event-stream-stat
 import { invoiceKeys, QUERY_TIMINGS } from './keys';
 import { createFinancialQueryConfig } from './defaultConfig';
 
-const TERMINAL_STATUSES = ['Paid', 'Defaulted', 'Cancelled'];
+const TERMINAL_STATUSES = ['Paid', 'Defaulted', 'Cancelled', 'Expired'];
 
 export function useInvoices() {
   return useQuery({
