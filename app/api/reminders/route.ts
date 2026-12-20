@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 import { StrKey } from '@stellar/stellar-sdk';
@@ -17,6 +18,13 @@ const POST_RATE_LIMIT_MAX_REQUESTS = 5;
 const POST_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const GET_RATE_LIMIT_MAX_REQUESTS = 10;
 const GET_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MIN_CRON_SECRET_LENGTH = 32;
+
+function matchesBearer(header: string | null, secret: string): boolean {
+  const supplied = Buffer.from(header ?? '', 'utf8');
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
 
 let _resend: Resend | null = null;
 function getResend(): Resend {
@@ -125,9 +133,13 @@ export async function POST(req: NextRequest) {
 
 // GET: Trigger reminders (intended for cron job)
 export async function GET(req: NextRequest) {
-  // Simple auth check via secret header
-  const authHeader = req.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Fail closed: without a real secret the expected header would be guessable.
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || cronSecret.length < MIN_CRON_SECRET_LENGTH) {
+    console.error('[reminders] CRON_SECRET is missing or shorter than 32 characters');
+    return NextResponse.json({ error: 'cron_not_configured' }, { status: 503 });
+  }
+  if (!matchesBearer(req.headers.get('authorization'), cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
