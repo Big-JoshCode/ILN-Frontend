@@ -73,7 +73,7 @@ Saves or updates the reminder opt-in preference for a wallet address.
 
 Triggers reminder emails for active preferences. This is intended for a cron job or manual admin run.
 
-- Auth requirement: `Authorization: Bearer <CRON_SECRET>`.
+- Auth requirement: `Authorization: Bearer <CRON_SECRET>`. `CRON_SECRET` is required, with at least 32 characters, in every environment where this route is deployed (for example `openssl rand -hex 32`).
 - Rate limit: 10 requests per minute per client IP, applied after the `CRON_SECRET` check.
 - Response:
   ```json
@@ -90,6 +90,7 @@ Triggers reminder emails for active preferences. This is intended for a cron job
   }
   ```
 - Error responses:
+  - `503` (`cron_not_configured`) when `CRON_SECRET` is unset or shorter than 32 characters.
   - `401` when the bearer token does not match `CRON_SECRET`.
   - `429` when the rate limit is exceeded.
   - `200` with `{ "message": "No active preferences" }` when no reminder preferences are enabled.
