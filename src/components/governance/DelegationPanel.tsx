@@ -8,7 +8,7 @@ import {
   delegateVotingPower,
   DELEGATE_VOTING_POWER_SUPPORTED,
 } from '@/utils/governance';
-import { resolveFederatedAddress } from '@/utils/federation';
+import { resolveStellarAddressFromName } from '@/utils/federation';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { governanceMocksAllowed } from '@/lib/governance/mock-guard';
@@ -28,7 +28,9 @@ export const DelegationPanel: React.FC = () => {
 
   const [delegateAddress, setDelegateAddress] = useState('');
   const [resolvedDelegate, setResolvedDelegate] = useState('');
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
+  const resolveRequestRef = useRef(0);
 
   // Delegation state from contract authority (no mock seed values)
   const [currentDelegation, setCurrentDelegation] = useState<string | null>(null);
@@ -123,19 +125,29 @@ export const DelegationPanel: React.FC = () => {
   const handleAddressChange = async (val: string) => {
     setDelegateAddress(val);
     setResolvedDelegate('');
+    setResolveError(null);
+    const requestId = ++resolveRequestRef.current;
 
     if (val.includes('*')) {
       setResolving(true);
       try {
-        const resolved = await resolveFederatedAddress(val);
+        const resolved = await resolveStellarAddressFromName(val.trim());
+        if (requestId !== resolveRequestRef.current) return;
+        if (!isValidStellarAddress(resolved)) {
+          setResolveError('Federation name did not resolve to a valid Stellar address.');
+          return;
+        }
         setResolvedDelegate(resolved);
       } catch (e) {
-        console.error('Federation resolution failed', e);
+        if (requestId !== resolveRequestRef.current) return;
+        setResolveError(e instanceof Error ? e.message : 'Unable to resolve federation name.');
       } finally {
-        setResolving(false);
+        if (requestId === resolveRequestRef.current) setResolving(false);
       }
     } else if (isValidStellarAddress(val)) {
       setResolvedDelegate(val);
+    } else if (val.trim().length > 0) {
+      setResolveError('Enter a valid Stellar address (G...) or federation name (user*domain.org).');
     }
   };
 
@@ -363,10 +375,18 @@ export const DelegationPanel: React.FC = () => {
 
           <div aria-live="polite">
             {resolvedDelegate && !isCycleDetected && (
-              <p className="mt-2 text-xs text-green-600 flex items-center">
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                Ready to delegate to {resolvedDelegate.slice(0, 12)}...
-                {resolvedDelegate.slice(-8)}
+              <p className="mt-2 text-xs text-green-600 flex items-center break-all">
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1 flex-shrink-0" />
+                <span>
+                  Ready to delegate to <span className="font-mono">{resolvedDelegate}</span>
+                </span>
+              </p>
+            )}
+
+            {resolveError && !resolvedDelegate && (
+              <p role="alert" className="mt-2 text-xs text-red-600 flex items-center">
+                <AlertCircle className="w-3.5 h-3.5 mr-1 flex-shrink-0" />
+                {resolveError}
               </p>
             )}
 
