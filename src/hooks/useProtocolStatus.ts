@@ -9,8 +9,8 @@ import { protocolKeys, QUERY_TIMINGS } from './queries/keys';
  * whether the protocol is paused. The banner component uses this to
  * automatically surface a maintenance notice without a manual deploy.
  *
- * Falls back to `{ paused: false }` when the contract view does not exist yet,
- * so the hook never blocks rendering.
+ * If the status cannot be read, the fetcher returns `{ state: 'unknown', paused: true }`
+ * (fail closed) rather than reporting the protocol as active.
  */
 export function useProtocolStatus() {
   return useQuery<ProtocolStatus>({
