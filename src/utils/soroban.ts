@@ -361,19 +361,19 @@ export async function listInvoicesBySubmitter(
   }
 }
 
+/**
+ * Invoices where `payerAddress` is the payer.
+ *
+ * The contract does not export `list_invoices_by_payer`, so this filters the
+ * bounded contract scan (`getAllInvoices`) instead. Replace with an
+ * indexer-backed, address-filtered query once that resource is available
+ * (see src/lib/indexer/resources.ts).
+ */
 export async function listInvoicesByPayer(payerAddress: string): Promise<Invoice[]> {
   try {
-    const params: xdr.ScVal[] = [Address.fromString(payerAddress).toScVal()];
-    const callResult = await server.simulateTransaction(
-      buildReadTransaction(CONTRACT_ID, 'list_invoices_by_payer', params)
-    );
-    if (rpc.Api.isSimulationSuccess(callResult) && callResult.result?.retval) {
-      const native = scValToNative(callResult.result.retval);
-      if (Array.isArray(native)) {
-        return native.map(parseInvoiceFromNative);
-      }
-    }
-    return [];
+    const normalized = payerAddress.toLowerCase();
+    const invoices = await getAllInvoices();
+    return invoices.filter((invoice) => invoice.payer?.toLowerCase() === normalized);
   } catch {
     return [];
   }
@@ -1348,6 +1348,63 @@ export async function cancelInvoice(
 
   const finalTx = rpc.assembleTransaction(txUrl, sim).build();
   return { tx: finalTx };
+}
+
+/**
+ * Builds a permissionless contract call (`expire_invoice`, `auto_resolve_dispute`)
+ * that takes only an invoice id. The caller is any connected account; a real
+ * source account is required for the same reason as `cancelInvoice`.
+ */
+async function buildPermissionlessInvoiceCall(
+  caller: string,
+  method: 'expire_invoice' | 'auto_resolve_dispute',
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  let account: Account;
+  try {
+    account = await server.getAccount(caller);
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const isNotFound = /\b404\b|not found|unfunded|does not exist/i.test(raw);
+    const formatted = formatContractError(
+      error instanceof RpcTimeoutError
+        ? error
+        : isNotFound
+          ? new Error(`Account not found or not funded: ${caller}`)
+          : new Error(`Network unavailable: could not load account ${caller}.`)
+    );
+    throw new Error(formatted.userFriendlyMessage, { cause: error });
+  }
+
+  const contract = new Contract(CONTRACT_ID);
+  const txUrl = new TransactionBuilder(account, {
+    fee: await getInclusionFee(),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(contract.call(method, nativeToScVal(invoiceId, { type: 'u64' })))
+    .setTimeout(60 * 5)
+    .build();
+
+  const sim = await server.simulateTransaction(txUrl);
+  if (!rpc.Api.isSimulationSuccess(sim)) {
+    throw new Error(`Simulation failed: ${'error' in sim ? sim.error : 'unknown error'}`);
+  }
+
+  const finalTx = rpc.assembleTransaction(txUrl, sim).build();
+  return { tx: finalTx };
+}
+
+/** Builds `expire_invoice` for a past-due, unfunded (Pending) invoice. */
+export async function expireInvoice(caller: string, invoiceId: bigint): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'expire_invoice', invoiceId);
+}
+
+/** Builds `auto_resolve_dispute` once the contract's dispute timeout has elapsed. */
+export async function autoResolveDispute(
+  caller: string,
+  invoiceId: bigint
+): Promise<{ tx: Transaction }> {
+  return buildPermissionlessInvoiceCall(caller, 'auto_resolve_dispute', invoiceId);
 }
 
 export interface ReferralStats {
