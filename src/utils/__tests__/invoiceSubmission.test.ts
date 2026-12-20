@@ -283,6 +283,19 @@ describe('validateInvoiceForm', () => {
     expect(errors.discountRate).toBe('Discount rate must be between 1% and 50%');
   });
 
+  it('validates against an injected contract-config bound instead of the hard-coded 50% (#1495)', () => {
+    const errors = validateInvoiceForm(
+      values({ discountRate: '35' }),
+      true,
+      7,
+      'USDC',
+      undefined,
+      null,
+      30
+    );
+    expect(errors.discountRate).toBe('Discount rate must be between 1% and 30%');
+  });
+
   it('requires a token to be selected', () => {
     const errors = validateInvoiceForm(values({ tokenId: '' }), true);
     expect(errors.tokenId).toBe('Select an approved token.');
