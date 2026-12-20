@@ -7,6 +7,8 @@
  */
 
 export async function register() {
+  const { validateNetworkConfig } = await import('./src/lib/security/networkConfig');
+  validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     // Dynamically import to avoid pulling client-only deps on the server.
     const { reportError } = await import('./src/lib/errorTracking');

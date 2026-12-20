@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next';
 import withPWA from 'next-pwa';
 import { withSentryConfig } from '@sentry/nextjs';
+import { validateNetworkConfig } from './src/lib/security/networkConfig';
+import { buildConnectSrc } from './src/lib/security/csp';
+
+// Reject incoherent mainnet deployments during `next build`.
+validateNetworkConfig(process.env, process.env.NODE_ENV === 'production');
 
 const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
   reactStrictMode: true,
@@ -23,7 +28,7 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
               font-src 'self' https://fonts.gstatic.com;
               img-src 'self' data: https:;
               media-src 'self';
-              connect-src 'self' https://stellar.expert https://horizon.stellar.org https://horizon-testnet.stellar.org https://rpc-futurenet.stellar.org https://soroban-rpc.stellar.org https://soroban-rpc.stellar.org https://*.supabase.co https://api.github.com;
+              connect-src ${buildConnectSrc(process.env, process.env.NODE_ENV === 'production')};
               frame-ancestors 'none';
               object-src 'none';
               base-uri 'self';
