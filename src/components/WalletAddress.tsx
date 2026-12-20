@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Check } from 'lucide-react';
+import { CheckCircle2, Copy, Check } from 'lucide-react';
 import { resolveFederatedAddress } from '@/utils/federation';
 import { formatAddress } from '@/utils/format';
 
@@ -16,11 +16,10 @@ export interface WalletAddressProps {
 }
 
 /**
- * WalletAddress renders a Stellar G-address as a human-readable identifier when
- * a Federation address is discoverable, falling back to a truncated G-address.
- *
- * Resolution is cached at the module level (see resolveFederatedAddress), so
- * repeated renders for the same address never re-hit Horizon within a session.
+ * WalletAddress renders a Stellar G-address as a human-readable identifier.
+ * A federation name is shown only when the server verified it by round-trip
+ * lookup (#1465). The raw (truncated) address always stays visible next to the
+ * name and the full address is available via the title tooltip.
  */
 export default function WalletAddress({
   address,
@@ -71,7 +70,7 @@ export default function WalletAddress({
 
   const isFederated =
     typeof resolved === 'string' && resolved.includes('*') && resolved !== address;
-  const displayValue = isFederated ? resolved! : truncate(address);
+  const truncated = truncate(address);
 
   const handleCopy = async () => {
     try {
@@ -93,8 +92,26 @@ export default function WalletAddress({
 
   return (
     <span className={`inline-flex items-center gap-1 font-mono ${className}`}>
-      <span title={address} data-testid="wallet-address-display">
-        {displayValue}
+      <span
+        title={address}
+        data-testid="wallet-address-display"
+        className="inline-flex items-center gap-1"
+      >
+        {isFederated ? (
+          <>
+            <span
+              className="inline-flex items-center gap-0.5 text-primary"
+              title="Verified federation name"
+            >
+              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">Verified federation name: </span>
+              {resolved}
+            </span>
+            <span className="text-on-surface-variant">{truncated}</span>
+          </>
+        ) : (
+          truncated
+        )}
       </span>
       {!hideCopy && (
         <span className="relative inline-flex">

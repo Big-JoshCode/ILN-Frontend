@@ -1,11 +1,24 @@
-import { dedupedFetch, fetchHomeDomain, TTL } from '@/lib/horizonClient';
+import { dedupedFetch, TTL } from '@/lib/horizonClient';
 
 /**
- * Resolves a Stellar address to its federation address (e.g. alice*example.com).
- *
- * Uses horizonClient for:
- *  - Deduplication: concurrent calls for the same address share one promise.
- *  - Caching: result cached for TTL.FEDERATION (10 min).
+ * Client-side federation helpers. All network lookups go through the
+ * same-origin `/api/federation/resolve` route, which validates the name and
+ * performs a round-trip check before returning it (#1465).
+ */
+
+const FEDERATION_API = '/api/federation/resolve';
+const STELLAR_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
+
+function federationLookup(type: 'account' | 'name', q: string): Promise<Response> {
+  return fetch(`${FEDERATION_API}?type=${type}&q=${encodeURIComponent(q)}`, {
+    headers: { Accept: 'application/json' },
+  });
+}
+
+/**
+ * Resolves a Stellar address to its verified federation name
+ * (e.g. alice*example.com). Returns the input address when no verified name
+ * exists.
  */
 export async function resolveFederatedAddress(address: string): Promise<string> {
   if (!address) return address;
@@ -14,24 +27,12 @@ export async function resolveFederatedAddress(address: string): Promise<string> 
     `federation:${address}`,
     async () => {
       try {
-        const homeDomain = await fetchHomeDomain(address);
-        if (!homeDomain) return address;
-
-        const stellarTomlResponse = await fetch(`https://${homeDomain}/.well-known/stellar.toml`);
-        if (!stellarTomlResponse.ok) return address;
-
-        const toml = await stellarTomlResponse.text();
-        const match = toml.match(/FEDERATION_SERVER\s*=\s*"([^"]+)"/);
-        if (!match) return address;
-
-        const federationServerUrl = match[1].trim();
-        const federationResponse = await fetch(
-          `${federationServerUrl}?type=account&q=${encodeURIComponent(address)}`
-        );
-        if (!federationResponse.ok) return address;
-
-        const payload = await federationResponse.json();
-        return typeof payload?.stellar_address === 'string' ? payload.stellar_address : address;
+        const response = await federationLookup('account', address);
+        if (!response.ok) return address;
+        const payload = (await response.json()) as { name?: unknown };
+        return typeof payload?.name === 'string' && payload.name.includes('*')
+          ? payload.name
+          : address;
       } catch {
         return address;
       }
@@ -41,7 +42,7 @@ export async function resolveFederatedAddress(address: string): Promise<string> 
 }
 
 /**
- * Resolves a federation name (e.g. alice*example.com) to a Stellar address.
+ * Resolves a federation name (e.g. alice*example.com) to a Stellar account ID.
  */
 export async function resolveStellarAddressFromName(name: string): Promise<string> {
   if (!name.includes('*')) {
@@ -57,32 +58,23 @@ export async function resolveStellarAddressFromName(name: string): Promise<strin
     `federation_name:${name}`,
     async () => {
       try {
-        const stellarTomlResponse = await fetch(`https://${domain}/.well-known/stellar.toml`);
-        if (!stellarTomlResponse.ok) {
-          throw new Error(`Federation not supported by ${domain}`);
+        const response = await federationLookup('name', name);
+        const payload = (await response.json().catch(() => ({}))) as {
+          accountId?: unknown;
+          error?: unknown;
+        };
+        if (!response.ok) {
+          throw new Error(
+            typeof payload.error === 'string' ? payload.error : `Failed to resolve name ${name}`
+          );
         }
-
-        const toml = await stellarTomlResponse.text();
-        const match = toml.match(/FEDERATION_SERVER\s*=\s*"([^"]+)"/);
-        if (!match) {
-          throw new Error(`No FEDERATION_SERVER found for ${domain}`);
+        if (
+          typeof payload.accountId !== 'string' ||
+          !STELLAR_ADDRESS_RE.test(payload.accountId)
+        ) {
+          throw new Error('Invalid response from federation server');
         }
-
-        const federationServerUrl = match[1].trim();
-        const federationResponse = await fetch(
-          `${federationServerUrl}?type=name&q=${encodeURIComponent(name)}`
-        );
-
-        if (!federationResponse.ok) {
-          throw new Error(`Failed to resolve name ${name}`);
-        }
-
-        const payload = await federationResponse.json();
-        if (typeof payload?.account_id === 'string') {
-          return payload.account_id;
-        }
-
-        throw new Error('Invalid response from federation server');
+        return payload.accountId;
       } catch (err: unknown) {
         if (err instanceof Error) {
           throw err;
@@ -95,29 +87,22 @@ export async function resolveStellarAddressFromName(name: string): Promise<strin
 }
 
 /**
- * Returns the account's federation name only if it also resolves back to the
- * same account, so a server cannot label an address with a name it does not
- * own. Uses the SEP-2 `type=id` reverse lookup. Returns null when unverified.
+ * Returns the account's verified federation name, or null when no verified
+ * name exists.
  */
 export async function resolveVerifiedFederationName(address: string): Promise<string | null> {
+  if (!address) return null;
+
   return dedupedFetch(
     `federation_verified:${address}`,
     async () => {
       try {
-        const homeDomain = await fetchHomeDomain(address);
-        if (!homeDomain) return null;
-
-        const toml = await fetch(`https://${homeDomain}/.well-known/stellar.toml`);
-        if (!toml.ok) return null;
-        const server = (await toml.text()).match(/FEDERATION_SERVER\s*=\s*"([^"]+)"/)?.[1].trim();
-        if (!server) return null;
-
-        const response = await fetch(`${server}?type=id&q=${encodeURIComponent(address)}`);
+        const response = await federationLookup('account', address);
         if (!response.ok) return null;
-        const name: unknown = (await response.json())?.stellar_address;
-        if (typeof name !== 'string') return null;
-
-        return (await resolveStellarAddressFromName(name)) === address ? name : null;
+        const payload = (await response.json()) as { name?: unknown };
+        return typeof payload?.name === 'string' && payload.name.includes('*')
+          ? payload.name
+          : null;
       } catch {
         return null;
       }
