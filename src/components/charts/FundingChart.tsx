@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import {
   AreaChart,
   Area,
@@ -12,11 +12,22 @@ import {
   type TooltipProps,
 } from 'recharts';
 import { transformFundingData } from '@/utils/funding';
-import { fetchFunding } from '@/lib/indexer';
+import {
+  evaluateIndexerFreshness,
+  formatIndexerAge,
+  type IndexerFreshnessStatus,
+} from '@/lib/indexer/freshness';
 import IndexerUnavailableNotice, {
   shouldUseDevMockFallback,
+  type IndexerNoticeStatus,
 } from '@/components/IndexerUnavailableNotice';
 import DataSourceCaption from '@/components/DataSourceCaption';
+import {
+  fetchFundingAnalytics,
+  classifyIndexerClientError,
+  indexerErrorDetail,
+  isAbortError,
+} from '@/lib/indexer-client';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -69,14 +80,18 @@ function generateMockFunding(range: TimeRange): DailyFundingBucket[] {
     d.setDate(d.getDate() - i);
     const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
+    // eslint-disable-next-line no-restricted-properties -- Synthetic chart pending real data: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1508
     const usdc = Math.floor(Math.random() * 10_000) + 2_000;
+    // eslint-disable-next-line no-restricted-properties -- Synthetic chart pending real data: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1508
     const eurc = Math.floor(Math.random() * 5_000) + 1_000;
+    // eslint-disable-next-line no-restricted-properties -- Synthetic chart pending real data: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1508
     const xlm = Math.floor(Math.random() * 2_000) + 500;
 
     buckets.push({
       date: d.toISOString().slice(0, 10),
       label,
       total_usdc_equiv: usdc + eurc * 1.08 + xlm * 0.12, // rough estimation
+      // eslint-disable-next-line no-restricted-properties -- Synthetic chart pending real data: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1508
       invoices_funded: Math.floor(Math.random() * 5) + 1,
       tokens: [
         { symbol: 'USDC', amount: usdc, color: TOKEN_COLORS.USDC },
@@ -134,33 +149,62 @@ export default function FundingChart() {
   const [data, setData] = useState<DailyFundingBucket[]>([]);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
+  const [errorStatus, setErrorStatus] = useState<IndexerNoticeStatus>('unavailable');
+  const [errorDetail, setErrorDetail] = useState<string | undefined>();
   const [requestId, setRequestId] = useState(0);
+  const [usingSampleData, setUsingSampleData] = useState(false);
+  const [freshness, setFreshness] = useState<IndexerFreshnessStatus | null>(null);
+  const activeRequest = useRef(0);
 
-  const fetchData = useCallback(async (selectedRange: TimeRange) => {
-    setLoading(true);
-    setUnavailable(false);
-    try {
-      const result = await fetchFunding(selectedRange);
-      if (result.unavailable || result.error || !result.data) {
-        throw new Error('Failed to fetch funding');
+  const fetchData = useCallback(
+    async (selectedRange: TimeRange, signal: AbortSignal, generation: number) => {
+      setLoading(true);
+      setUnavailable(false);
+      setErrorDetail(undefined);
+      setUsingSampleData(false);
+      setFreshness(null);
+      try {
+        const dailyData = await fetchFundingAnalytics(selectedRange.toLowerCase(), {
+          signal,
+          onMeta: (meta) => {
+            if (generation === activeRequest.current) {
+              setFreshness(evaluateIndexerFreshness(meta.freshness));
+            }
+          },
+        });
+        if (generation !== activeRequest.current) return;
+        setData(dailyData);
+      } catch (err) {
+        if (isAbortError(err) || generation !== activeRequest.current) return;
+        if (shouldUseDevMockFallback()) {
+          // eslint-disable-next-line local/no-synthetic-data-generator -- Development sample data pending removal: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1508
+          setData(generateMockFunding(selectedRange));
+          setUsingSampleData(true);
+        } else {
+          const boundary = classifyIndexerClientError(err);
+          setErrorDetail(indexerErrorDetail(err));
+          setErrorStatus(
+            boundary === 'rate-limited' || boundary === 'unauthorized' || boundary === 'malformed'
+              ? boundary
+              : 'unavailable'
+          );
+          setData([]);
+          setUnavailable(true);
+        }
+      } finally {
+        if (generation === activeRequest.current) setLoading(false);
       }
-      setData(result.data.daily);
-    } catch {
-      // Only substitute demo data in development; otherwise show an honest
-      // "temporarily unavailable" state instead of fabricating volume.
-      if (shouldUseDevMockFallback()) {
-        setData(generateMockFunding(selectedRange));
-      } else {
-        setData([]);
-        setUnavailable(true);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
-    void fetchData(range);
+    const controller = new AbortController();
+    const generation = ++activeRequest.current;
+    void fetchData(range, controller.signal, generation);
+    return () => {
+      controller.abort();
+    };
   }, [range, requestId, fetchData]);
 
   const transformedData = useMemo(() => transformFundingData(data), [data]);
@@ -173,7 +217,18 @@ export default function FundingChart() {
         <div>
           <h3 className="font-headline text-xl font-bold text-on-surface">LP Funding History</h3>
           <p className="text-sm text-on-surface-variant">Daily volume across supported tokens</p>
-          <DataSourceCaption metric="funding-history" />
+          <DataSourceCaption
+            metric="funding-history"
+            provenance={usingSampleData ? 'estimate' : undefined}
+          />
+          {usingSampleData && (
+            <p
+              data-testid="funding-sample-data"
+              className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+            >
+              Sample data (development only) — not protocol funding history
+            </p>
+          )}
         </div>
 
         {/* Time Range Selector */}
@@ -194,6 +249,21 @@ export default function FundingChart() {
         </div>
       </div>
 
+      {!loading && !unavailable && !usingSampleData && freshness?.state === 'stale' && (
+        <div
+          role="status"
+          data-testid="funding-stale-history"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300"
+        >
+          Stale indexer data: last indexed ledger {freshness.lastIndexedLedger ?? 'unknown'} at{' '}
+          {freshness.lastIndexedAt
+            ? new Date(freshness.lastIndexedAt).toISOString()
+            : 'an unknown time'}{' '}
+          ({freshness.ageMs === null ? 'age unknown' : formatIndexerAge(freshness.ageMs)}). Values
+          may not reflect the latest ledger.
+        </div>
+      )}
+
       <div className="relative h-[180px] w-full md:h-[240px]">
         {loading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface-container-lowest/50 backdrop-blur-[1px]">
@@ -205,6 +275,8 @@ export default function FundingChart() {
           <div className="flex h-full items-center">
             <IndexerUnavailableNotice
               dataSource="Funding history"
+              status={errorStatus}
+              detail={errorDetail}
               onRetry={() => setRequestId((id) => id + 1)}
             />
           </div>

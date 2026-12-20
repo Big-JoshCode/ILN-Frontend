@@ -118,7 +118,7 @@ describe('toUnixTimestamp', () => {
   it('returns a finite unix timestamp (seconds) for a valid date', () => {
     const result = toUnixTimestamp('2030-06-15');
     expect(result).not.toBeNull();
-    const expected = Math.floor(new Date(2030, 5, 15, 0, 0, 0, 0).getTime() / 1000);
+    const expected = Math.floor(Date.UTC(2030, 5, 15, 23, 59, 59) / 1000);
     expect(result).toBe(expected);
   });
 });
@@ -257,19 +257,9 @@ describe('validateInvoiceForm', () => {
 
   it('accepts a due date exactly 365 days out', () => {
     const nowInSeconds = Math.floor(new Date(2026, 0, 1, 0, 0, 0, 0).getTime() / 1000);
-    const dueDate = new Date(2026, 0, 1, 0, 0, 0, 0);
-    dueDate.setDate(dueDate.getDate() + 365);
-    const year = dueDate.getFullYear();
-    const month = `${dueDate.getMonth() + 1}`.padStart(2, '0');
-    const day = `${dueDate.getDate()}`.padStart(2, '0');
+    const lastDay = new Date((nowInSeconds + 365 * 24 * 60 * 60) * 1000).toISOString().slice(0, 10);
 
-    const errors = validateInvoiceForm(
-      values({ dueDate: `${year}-${month}-${day}` }),
-      true,
-      7,
-      'USDC',
-      nowInSeconds
-    );
+    const errors = validateInvoiceForm(values({ dueDate: lastDay }), true, 7, 'USDC', nowInSeconds);
     expect(errors.dueDate).toBeUndefined();
   });
 
@@ -301,6 +291,70 @@ describe('validateInvoiceForm', () => {
   it('uses XLM decimal precision (7) when tokenSymbol is XLM', () => {
     const errors = validateInvoiceForm(values({ amount: '100.1234567' }), true, 7, 'XLM');
     expect(errors.amount).toBeUndefined();
+  });
+
+  describe('launch cap validation', () => {
+    it('accepts an amount when below the active cap', () => {
+      // 5,000 USDC cap in 6 decimals = 5_000_000_000n
+      const capUnits = 5_000_000_000n;
+      const errors = validateInvoiceForm(
+        values({ amount: '4500' }),
+        true,
+        6,
+        'USDC',
+        Math.floor(Date.now() / 1000),
+        capUnits
+      );
+      expect(errors.amount).toBeUndefined();
+    });
+
+    it('accepts an amount exactly at the active cap', () => {
+      const capUnits = 5_000_000_000n;
+      const errors = validateInvoiceForm(
+        values({ amount: '5000' }),
+        true,
+        6,
+        'USDC',
+        Math.floor(Date.now() / 1000),
+        capUnits
+      );
+      expect(errors.amount).toBeUndefined();
+    });
+
+    it('rejects an amount exceeding the active launch cap with a clear message', () => {
+      const capUnits = 5_000_000_000n;
+      const errors = validateInvoiceForm(
+        values({ amount: '5001' }),
+        true,
+        6,
+        'USDC',
+        Math.floor(Date.now() / 1000),
+        capUnits
+      );
+      expect(errors.amount).toBe('Invoice amount exceeds the maximum launch limit of 5,000 USDC.');
+    });
+
+    it('ignores cap validation if cap is 0n or null', () => {
+      const errorsZero = validateInvoiceForm(
+        values({ amount: '25000' }),
+        true,
+        6,
+        'USDC',
+        Math.floor(Date.now() / 1000),
+        0n
+      );
+      expect(errorsZero.amount).toBeUndefined();
+
+      const errorsNull = validateInvoiceForm(
+        values({ amount: '25000' }),
+        true,
+        6,
+        'USDC',
+        Math.floor(Date.now() / 1000),
+        null
+      );
+      expect(errorsNull.amount).toBeUndefined();
+    });
   });
 });
 

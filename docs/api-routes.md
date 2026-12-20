@@ -1,6 +1,47 @@
 # API routes reference
 
-This document summarizes the server routes in [app/api](../app/api) that are used by the frontend for reminders, authentication, feedback, and notification lookups.
+This document summarizes the server routes in [app/api](../app/api) that are used by the frontend for reminders, authentication, disputes, feedback, notification lookups, and indexer data.
+
+## `/api/indexer/[...path]`
+
+### `GET`
+
+The single browser-facing boundary to the upstream indexer. All indexer reads from UI components go through this route via `src/lib/indexer-client.ts`; no browser code contacts the indexer directly.
+
+- Path: `/api/indexer/<resource-path>` (e.g. `/api/indexer/invoices/7/events`, `/api/indexer/leaderboard`)
+- The resource path is validated against an explicit allow-list inside `src/lib/indexer/server.ts`. Requests for unknown resources are rejected with `404` before any upstream call.
+- Credentials (`INDEXER_URL`, `INDEXER_API_KEY`) are read from server-only environment variables and are never exposed to the client.
+- Response envelope on success:
+  ```json
+  {
+    "ok": true,
+    "resource": "<resource-name>",
+    "data": [...],
+    "meta": {
+      "apiVersion": "1.3.0",
+      "droppedRecords": 0,
+      "freshness": { "lastIndexedLedger": 51234567, "lastIndexedAt": "...", "staleAfterMs": 300000 }
+    }
+  }
+  ```
+- Response envelope on error:
+  ```json
+  { "ok": false, "error": { "code": "<code>", "message": "<message>" } }
+  ```
+- Auth requirement: none (the route authenticates upstream on the caller's behalf using server-side credentials).
+- Rate limit: 60 requests per minute per client IP.
+- All responses carry `Cache-Control: no-store`.
+- Error codes: `unknown_resource` (404), `rate_limited` (429), `not_configured` (503), `unauthorized` / `forbidden` (502), `timeout` (504), `network` / `upstream` (502), `schema` / `version_mismatch` / `bad_request` (502).
+
+> **Note:** The legacy `GET /api/indexer?path=` endpoint was removed in #1400 due to a path-traversal
+> vulnerability. It now returns `410 Gone`. All clients must use `/api/indexer/<resource>` instead.
+
+Example curl:
+
+```bash
+curl "http://localhost:3000/api/indexer/leaderboard"
+curl "http://localhost:3000/api/indexer/invoices/7/events"
+```
 
 ## `/api/reminders`
 
@@ -78,6 +119,127 @@ Example curl:
 
 ```bash
 curl "http://localhost:3000/api/reminders/unsubscribe?address=G..."
+```
+
+## `/api/auth/challenge`
+
+### `GET`
+
+Generates a standards-compliant SEP-10 challenge transaction for the configured home domain and issuing web-auth domain. It is server-signed, network-bound, expires after five minutes, and is recorded for one-time use.
+
+- Query string: `?account=<stellar-public-key>`
+- Response:
+  ```json
+  { "challenge": "<base64-transaction-envelope>", "expiresAt": "<ISO-8601 timestamp>" }
+  ```
+- Auth requirement: none; the route is used as a wallet-signing helper.
+- Error responses use `{ "code": "<stable-auth-code>", "error": "<message>" }`:
+  - `400` with `authorization_denied` when `account` is missing or invalid.
+  - `503` with `configuration_error` when SEP-10 or persistent challenge storage is not configured.
+  - `500` with `exchange_failed` when generation or challenge persistence fails.
+
+Example curl:
+
+```bash
+curl "http://localhost:3000/api/auth/challenge?account=G..."
+```
+
+## `/api/auth/verify`
+
+### `POST`
+
+Verifies a signed SEP-10 challenge against the configured server key, home domain, web-auth domain, network, wallet address, expiry, and one-time challenge record; then returns a 15-minute JWT bound to the wallet and network.
+
+- Request body:
+  ```json
+  {
+    "account": "G...",
+    "transaction": "AAAA..."
+  }
+  ```
+- Response:
+  ```json
+  { "token": "<jwt>", "expiresAt": "<ISO-8601 timestamp>" }
+  ```
+- Auth requirement: none.
+- Error responses use `{ "code": "<stable-auth-code>", "error": "<message>" }`:
+  - `400` with `challenge_invalid` for a malformed request or challenge.
+  - `401` with `authorization_denied` for wallet/signature mismatch, `challenge_expired` for an expired challenge, or `challenge_replayed` for a previously consumed challenge.
+  - `503` with `configuration_error` when SEP-10 configuration is incomplete.
+  - `500` with `exchange_failed` for unexpected verification failures.
+
+See [SEP-10 deployment configuration](sep-10-auth.md) for the domain, secret, and database setup. SEP-41 token metadata (including account or issuer metadata) is not authentication; this UI auth path requires a valid SEP-10 challenge signature.
+
+### Stable authentication codes
+
+| Code                      | Meaning and recovery                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `wallet_not_connected`    | Connect a wallet before signing or requesting an authenticated action.                     |
+| `wallet_rejected`         | The wallet rejected signing; the user can retry.                                           |
+| `wallet_unavailable`      | Install or unlock the supported wallet.                                                    |
+| `wallet_identity_changed` | The connected wallet changed; authenticate the new identity.                               |
+| `network_changed`         | The wallet network changed or does not match the application configuration.                |
+| `challenge_invalid`       | The challenge request or transaction is invalid; request a new challenge.                  |
+| `challenge_expired`       | The five-minute challenge expired; request a new one.                                      |
+| `challenge_replayed`      | The challenge was already consumed; request a new one.                                     |
+| `exchange_failed`         | Challenge generation, persistence, or token exchange failed; retry after service recovery. |
+| `session_expired`         | The 15-minute JWT expired; authenticate again.                                             |
+| `authorization_denied`    | The wallet identity or signature did not meet SEP-10 requirements.                         |
+| `configuration_error`     | Required deployment configuration or persistent storage is missing.                        |
+
+Example curl:
+
+```bash
+curl -X POST "http://localhost:3000/api/auth/verify" \
+  -H "Content-Type: application/json" \
+  -d '{"account":"G...","transaction":"AAAA..."}'
+```
+
+## `/api/dispute`
+
+### `POST`
+
+Records a payer's dispute reason and evidence for an invoice. This route lives at
+[app/api/dispute/route.ts](../app/api/dispute/route.ts) and backs the form at `/pay/[id]/dispute`. It stores an off-chain record only: the invoice's on-chain status changes through the contract's `dispute_invoice` call, not through this endpoint.
+
+- Auth requirement: `Authorization: Bearer <jwt>`, the SEP-10 session token issued by [`/api/auth/verify`](#apiauthverify).
+- Authorization: the wallet in the token must be the `payer` returned by the contract's `get_invoice` for that invoice. The server reads the invoice itself and does not trust an address from the request.
+- Request body: `multipart/form-data`
+
+  | Field       | Required | Description                                                                                                      |
+  | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+  | `invoiceId` | yes      | Invoice ID as a decimal `u64`.                                                                                   |
+  | `reason`    | yes      | 20 to 5,000 characters after trimming.                                                                           |
+  | `evidence`  | no       | Repeated file field, up to 5 files of 10MB each. PDF, PNG, JPEG, GIF, WebP, AVIF or HEIC, identified by content. |
+
+- Response: `201`
+  ```json
+  { "referenceId": "DSP-3f2b8c1e-9a4d-4c7b-8e21-5d6f7a8b9c0d" }
+  ```
+  The reference is returned only after the evidence and the record are stored. Clients must treat any response without a valid `referenceId` as a failure.
+- Storage: files go to the private `dispute-evidence` Supabase Storage bucket and the record to `public.dispute_submissions`. Both are reachable with the service role only. Apply [004_dispute_submissions.sql](../supabase/migrations/004_dispute_submissions.sql) first.
+- Configuration: the [SEP-10 variables](sep-10-auth.md#server-configuration), including `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+- Rate limit: 5 requests per minute per client IP.
+- Error responses use `{ "code": "<code>", "error": "<message>" }`:
+  - `400` with `invalid_request` when a field or file fails validation.
+  - `401` with `authorization_denied` or `session_expired` when the session is missing, invalid or expired.
+  - `403` with `not_payer` when the wallet is not the invoice's payer.
+  - `409` with `not_disputable` when the invoice is paid, cancelled, expired, defaulted or appealed.
+  - `413` with `request_too_large` when the request exceeds the combined file limit.
+  - `429` with `rate_limit` when the rate limit is exceeded.
+  - `500` with `submission_failed` when the dispute cannot be stored. Files already uploaded are removed.
+  - `502` with `invoice_unavailable` when the invoice cannot be read on-chain.
+  - `503` with `configuration_error` when SEP-10 or Supabase is not configured.
+- Hosting limit: Vercel Functions reject request bodies over 4.5MB with `413` before the route runs. On Vercel that is the effective limit for all evidence combined; the form reports it as a failure and keeps the draft.
+
+Example curl:
+
+```bash
+curl -X POST "http://localhost:3000/api/dispute" \
+  -H "Authorization: Bearer $SEP10_JWT" \
+  -F "invoiceId=42" \
+  -F "reason=The delivered work does not match the agreed scope." \
+  -F "evidence=@contract.pdf"
 ```
 
 ## `/api/feedback`
@@ -174,7 +336,7 @@ curl "http://localhost:3000/api/leaderboard?type=lp&period=30d&limit=10"
 
 ## Rate limits and operational notes
 
-- All routes above (`reminders`, `feedback`, `notifications/[address]`, `leaderboard`) apply an in-memory,
+- All routes above (`reminders`, `dispute`, `feedback`, `notifications/[address]`, `leaderboard`) apply an in-memory,
   per-client-IP rate limit via [src/lib/rate-limit.ts](../src/lib/rate-limit.ts). This is a best-effort,
   per-instance fixed window - it does not share state across serverless instances or regions, so it should be
   treated as defense-in-depth rather than a hard guarantee. If stricter enforcement becomes necessary (e.g. under

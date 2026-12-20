@@ -1,5 +1,9 @@
 import { StrKey } from '@stellar/stellar-sdk';
+import { toUnixTimestamp } from '@/utils/dates';
+import { formatExactDecimal } from '@/utils/locale-number';
 import { getTokenInputDecimals } from '@/utils/token-amount-input';
+
+export { getMinimumDueDate, toUnixTimestamp } from '@/utils/dates';
 
 export const STROOPS_PER_USDC = 1_000_000;
 export const MAX_DISCOUNT_RATE_PERCENT = 50;
@@ -52,36 +56,6 @@ export function parseDiscountRateToBps(value: string): number | null {
   return Math.round(rate * 100);
 }
 
-export function toUnixTimestamp(date: string): number | null {
-  if (!date) return null;
-
-  const [year, month, day] = date.split('-').map(Number);
-  if (!year || !month || !day) {
-    return null;
-  }
-
-  const parsed = new Date(year, month - 1, day, 0, 0, 0, 0);
-  const timestamp = Math.floor(parsed.getTime() / 1000);
-
-  if (!Number.isFinite(timestamp)) {
-    return null;
-  }
-
-  return timestamp;
-}
-
-export function getMinimumDueDate(): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  tomorrow.setHours(0, 0, 0, 0);
-
-  const year = tomorrow.getFullYear();
-  const month = `${tomorrow.getMonth() + 1}`.padStart(2, '0');
-  const day = `${tomorrow.getDate()}`.padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
-
 export function formatAmountFromUnits(value: bigint, decimals = 7, locale = 'en-US'): string {
   const negative = value < 0n;
   const absoluteValue = negative ? value * -1n : value;
@@ -89,8 +63,7 @@ export function formatAmountFromUnits(value: bigint, decimals = 7, locale = 'en-
   const whole = absoluteValue / unitBase;
   const fraction = absoluteValue % unitBase;
   const formattedFraction = fraction.toString().padStart(decimals, '0').replace(/0+$/, '');
-  const formattedWhole = new Intl.NumberFormat(locale).format(Number(whole));
-  const amount = formattedFraction ? `${formattedWhole}.${formattedFraction}` : formattedWhole;
+  const amount = formatExactDecimal(whole, formattedFraction, locale);
 
   return `${negative ? '-' : ''}${amount}`;
 }
@@ -121,7 +94,8 @@ export function validateInvoiceForm(
   walletConnected: boolean,
   _decimals = 7,
   tokenSymbol = 'USDC',
-  nowInSeconds = Math.floor(Date.now() / 1000)
+  nowInSeconds = Math.floor(Date.now() / 1000),
+  maxInvoiceAmountUnits?: bigint | null
 ): Partial<Record<keyof InvoiceFormValues | 'wallet', string>> {
   const errors: Partial<Record<keyof InvoiceFormValues | 'wallet', string>> = {};
 
@@ -144,12 +118,22 @@ export function validateInvoiceForm(
     errors.amount = 'Amount must be provided.';
   } else if (amountUnits === null || amountUnits <= 0n) {
     errors.amount = `Amount must be between 0 and 10,000,000`;
+  } else if (
+    maxInvoiceAmountUnits !== undefined &&
+    maxInvoiceAmountUnits !== null &&
+    maxInvoiceAmountUnits > 0n &&
+    amountUnits > maxInvoiceAmountUnits
+  ) {
+    const formattedCap = formatAmountFromUnits(maxInvoiceAmountUnits, inputDecimals);
+    errors.amount = `Invoice amount exceeds the maximum launch limit of ${formattedCap} ${tokenSymbol}.`;
   } else if (amountUnits > maxUnits) {
     errors.amount = `Amount must be between 0 and 10,000,000`;
   }
 
   const dueDate = toUnixTimestamp(values.dueDate);
-  const maxDueDateInSeconds = nowInSeconds + 365 * 24 * 60 * 60;
+  // The last selectable date is the UTC calendar day 365 days from now.
+  const maxDay = new Date((nowInSeconds + 365 * 24 * 60 * 60) * 1000).toISOString().slice(0, 10);
+  const maxDueDateInSeconds = toUnixTimestamp(maxDay)!;
   if (!values.dueDate) {
     errors.dueDate = 'Select a valid due date.';
   } else if (dueDate === null) {

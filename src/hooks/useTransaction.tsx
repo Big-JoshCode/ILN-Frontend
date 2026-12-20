@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Transaction } from '@stellar/stellar-sdk';
 import { submitSignedTransaction } from '@/utils/soroban';
 import { useToast } from '@/context/ToastContext';
@@ -13,6 +13,7 @@ import {
   canRetryLifecycleStatus,
   classifyTransactionError,
   isInFlightLifecycleStatus,
+  isTerminalLifecycleStatus,
   type TransactionLifecycleStatus,
 } from '@/lib/transaction-lifecycle';
 import {
@@ -22,29 +23,56 @@ import {
 } from '@/lib/contract/errors';
 import { formatContractError } from '@/utils/contractErrorFormatter';
 import { TransactionErrorToast } from '@/components/transaction/TransactionErrorToast';
+import { GovernanceTxError, type GovernanceTxErrorCode } from '@/lib/governance-tx';
 import { useTransactionPreview } from './useTransactionPreview';
 import type { ExpectedTransactionAction } from '@/utils/transactionPattern';
+import type { TokenConfig } from '@/utils/formatTokenAmount';
 import { NETWORK_NAME } from '@/constants';
 import { normalizeWalletNetwork } from '@/utils/network';
+import { governanceKeys, invoiceKeys, walletKeys } from './queries/keys';
 
-type SignTxFn = (txXdr: string, expectedAction?: ExpectedTransactionAction) => Promise<string>;
+type SignTxFn = (
+  txXdr: string,
+  expectedAction?: ExpectedTransactionAction,
+  previewContext?: { invoiceToken?: TokenConfig }
+) => Promise<string>;
 
 type TransactionOperation<T> = (signTx: SignTxFn) => Promise<T>;
 
 export interface ExecuteOptions {
   expectedAction?: ExpectedTransactionAction;
+  invalidate?: QueryKey[];
   idempotencyKey?: string;
   title?: string;
   pendingMessage?: string;
   successTitle?: string;
   successMessage?: string;
+  invoiceToken?: TokenConfig;
 }
+
+/**
+ * Discriminated union returned by `execute` (#1528).
+ *
+ * On success `result` holds whatever the operation resolved to.
+ * On failure `error` is the user-facing message and `kind` names the failure
+ * category so callers can branch without re-reading hook state after an await.
+ */
+export type ExecuteResult<T> =
+  | { ok: true; result: T }
+  | { ok: false; error: string; kind: ExecuteFailureKind };
+
+export type ExecuteFailureKind =
+  | 'not-connected'
+  | 'wrong-network'
+  | 'cancelled'
+  | 'governance'
+  | 'contract';
 
 export interface UseTransactionResult {
   execute: <T = string>(
     txOrOperation: Transaction | TransactionOperation<T>,
     options?: string | ExecuteOptions
-  ) => Promise<T | null>;
+  ) => Promise<ExecuteResult<T>>;
   loading: boolean;
   error: string | null;
   success: boolean;
@@ -56,6 +84,31 @@ export interface UseTransactionResult {
   signingModal: ReactNode;
 }
 
+/**
+ * Toast titles per governance failure code (#1044, #1045).
+ *
+ * Each one names what actually happened, so "we stopped waiting" never reads
+ * as "it failed" and a pre-signing rejection never reads as an on-chain one.
+ */
+const GOVERNANCE_ERROR_TITLES: Partial<Record<GovernanceTxErrorCode, string>> = {
+  CONTRACT_NOT_CONFIGURED: 'Governance not available',
+  ENTRYPOINT_MISSING: 'Governance not available',
+  SOURCE_ACCOUNT_MISSING: 'Wallet account unavailable',
+  DUPLICATE_PENDING: 'Earlier transaction still pending',
+  PROPOSAL_NOT_EXECUTABLE: 'Proposal cannot be executed',
+  MOCK_ACTION_BLOCKED: 'Action unavailable',
+  SIMULATION_UNAUTHORIZED: 'Not authorized',
+  SIMULATION_INSUFFICIENT_RESOURCES: 'Transaction too large',
+  SIMULATION_ARCHIVED_STATE: 'Proposal state archived',
+  PROPOSAL_NOT_FOUND: 'Proposal not found',
+  SIMULATION_CONTRACT_ERROR: 'Action rejected by contract',
+  SIMULATION_FAILED: 'Could not simulate action',
+  USER_REJECTED: 'Transaction cancelled',
+  SUBMISSION_REJECTED: 'Submission rejected',
+  TX_FAILED: 'Transaction failed on-chain',
+  TX_TIMEOUT: 'Still confirming — outcome unknown',
+};
+
 function isWalletRejection(message: string) {
   return /reject|cancel|denied|declined|user rejected|user declined/i.test(message);
 }
@@ -64,6 +117,21 @@ function getOptions(options?: string | ExecuteOptions): ExecuteOptions {
   if (!options) return {};
   return typeof options === 'string' ? { title: options } : options;
 }
+
+const DEFAULT_INVALIDATION_KEYS: Record<ExpectedTransactionAction, readonly QueryKey[]> = {
+  approve: [walletKeys.all],
+  appeal_default: [invoiceKeys.all, walletKeys.all],
+  cancel_invoice: [invoiceKeys.all],
+  cast_vote: [governanceKeys.all],
+  claim_default: [invoiceKeys.all, walletKeys.all],
+  create_proposal: [governanceKeys.all],
+  execute_proposal: [governanceKeys.all],
+  dispute_invoice: [invoiceKeys.all],
+  fund_invoice: [invoiceKeys.all, walletKeys.all],
+  mark_paid: [invoiceKeys.all],
+  submit_invoice: [invoiceKeys.all],
+  veto_proposal: [governanceKeys.all],
+};
 
 export function useTransaction(): UseTransactionResult {
   const { signTx, isConnected, address, networkMismatch, walletNetwork } = useWallet();
@@ -82,7 +150,18 @@ export function useTransaction(): UseTransactionResult {
   const inFlightRef = useRef(false);
   const lifecycleRef = useRef<TransactionLifecycleStatus>('unsigned');
 
-  /** Advance only forward along unsigned → signed → submitted → confirming. */
+  /**
+   * Advance lifecycle monotonically within an execution (#1142, #1288).
+   *
+   * Invariants:
+   * - Forward progression only: `unsigned → signed → submitted → confirming → confirmed`.
+   * - Terminal states (`confirmed`, `failed`, `cancelled`) are sticky for the
+   *   current execution: late or out-of-order `onStatus` callbacks cannot
+   *   regress a terminal state back to in-flight (`signed`/`submitted`/`confirming`)
+   *   or overwrite another terminal state (`confirmed ↔ failed ↔ cancelled`).
+   * - Unknown outcome (`TX_TIMEOUT`) resolves to `confirming` (non-terminal
+   *   in-flight), which blocks duplicate `execute()` calls and omits Retry.
+   */
   const advanceLifecycle = useCallback((next: TransactionLifecycleStatus) => {
     const rank: Record<TransactionLifecycleStatus, number> = {
       unsigned: 0,
@@ -94,6 +173,9 @@ export function useTransaction(): UseTransactionResult {
       cancelled: -1,
     };
     const current = lifecycleRef.current;
+    if (isTerminalLifecycleStatus(current)) {
+      return;
+    }
     if (next === 'failed' || next === 'cancelled' || next === 'confirmed') {
       lifecycleRef.current = next;
       setLifecycleStatus(next);
@@ -117,7 +199,7 @@ export function useTransaction(): UseTransactionResult {
     | ((
         txOrOperation: Transaction | TransactionOperation<any>,
         options?: string | ExecuteOptions
-      ) => Promise<any>)
+      ) => Promise<ExecuteResult<any>>)
     | null
   >(null);
 
@@ -142,9 +224,16 @@ export function useTransaction(): UseTransactionResult {
   }, [isConnected, loading, isSigning, updateToast]);
 
   const signTxWithUi: SignTxFn = useCallback(
-    async (txXdr: string, expectedAction?: ExpectedTransactionAction) => {
+    async (
+      txXdr: string,
+      expectedAction?: ExpectedTransactionAction,
+      previewContext?: { invoiceToken?: TokenConfig }
+    ) => {
       try {
-        await requestPreview(txXdr, expectedAction);
+        await requestPreview(txXdr, expectedAction, {
+          walletAddress: address ?? undefined,
+          invoiceToken: previewContext?.invoiceToken,
+        });
       } catch (err: any) {
         const message = err?.message || String(err || 'Transaction cancelled');
         if (isWalletRejection(message)) {
@@ -166,23 +255,23 @@ export function useTransaction(): UseTransactionResult {
         setIsSigning(false);
       }
     },
-    [signTx, requestPreview]
+    [address, signTx, requestPreview]
   );
 
   const execute = useCallback(
     async <T = string,>(
       txOrOperation: Transaction | TransactionOperation<T>,
       options?: string | ExecuteOptions
-    ): Promise<T | null> => {
+    ): Promise<ExecuteResult<T>> => {
       if (!isConnected || !address) {
         setError('Wallet not connected');
-        return null;
+        return { ok: false, error: 'Wallet not connected', kind: 'not-connected' };
       }
 
       // Ignore a second execute while one is in flight: re-submitting would
       // duplicate the on-chain action (#1143).
       if (inFlightRef.current || isInFlightLifecycleStatus(lifecycleRef.current)) {
-        return null;
+        return { ok: false, error: 'Transaction already in flight', kind: 'contract' };
       }
 
       // Wrong-network protection: block signing and explain required network before any mutation (#1145)
@@ -195,7 +284,7 @@ export function useTransaction(): UseTransactionResult {
           title: 'Wrong Network Blocked',
           message: msg,
         });
-        return null;
+        return { ok: false, error: msg, kind: 'wrong-network' };
       }
 
       const resolvedOptions = getOptions(options);
@@ -215,14 +304,14 @@ export function useTransaction(): UseTransactionResult {
       // If identical operation is already in flight, prevent duplicate signing/submission
       if (inFlightKeysRef.current.has(opKey)) {
         inFlightRef.current = false;
-        return null;
+        return { ok: false, error: 'Duplicate operation already in flight', kind: 'contract' };
       }
 
       // If already confirmed within 5 minutes, return confirmed result idempotently
       const cached = confirmedOperationsRef.current.get(opKey);
       if (cached && Date.now() - cached.timestamp < 5 * 60 * 1000) {
         inFlightRef.current = false;
-        return cached.result as T;
+        return { ok: true, result: cached.result as T };
       }
 
       inFlightKeysRef.current.add(opKey);
@@ -265,7 +354,9 @@ export function useTransaction(): UseTransactionResult {
 
       try {
         const signTxForOperation: SignTxFn = async (txXdr) => {
-          const signed = await signTxWithUi(txXdr, resolvedOptions.expectedAction);
+          const signed = await signTxWithUi(txXdr, resolvedOptions.expectedAction, {
+            invoiceToken: resolvedOptions.invoiceToken,
+          });
           advanceLifecycle('signed');
           return signed;
         };
@@ -309,9 +400,16 @@ export function useTransaction(): UseTransactionResult {
         });
 
         activeToastIdRef.current = null;
-        queryClient.invalidateQueries();
+        const invalidationKeys =
+          resolvedOptions.invalidate ??
+          (resolvedOptions.expectedAction
+            ? DEFAULT_INVALIDATION_KEYS[resolvedOptions.expectedAction]
+            : [invoiceKeys.all, walletKeys.all]);
+        for (const queryKey of invalidationKeys) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
         notifyTxSuccess();
-        return result;
+        return { ok: true, result };
       } catch (err: any) {
         const classification = classifyTransactionError(err);
 
@@ -334,7 +432,7 @@ export function useTransaction(): UseTransactionResult {
             message: 'Signature declined in wallet. No changes were made.',
           });
           activeToastIdRef.current = null;
-          return null;
+          return { ok: false, error: classification.message, kind: 'cancelled' };
         }
 
         // Wrong network: block signing safely until the wallet switches.
@@ -356,7 +454,46 @@ export function useTransaction(): UseTransactionResult {
             message: `${classification.message}. Switch your wallet to ${resolvedOptions.expectedAction ? 'the required' : 'the correct'} network, then try again. No changes were made.`,
           });
           activeToastIdRef.current = null;
-          return null;
+          return { ok: false, error: classification.message, kind: 'wrong-network' };
+        }
+
+        // Governance writes carry their own classification and remediation
+        // (#1044, #1045), so they bypass the generic contract-error mapping.
+        // The three outcomes stay visibly distinct: a bounded-confirmation
+        // timeout is reported as an *unknown* outcome with no Retry action,
+        // because the transaction may still confirm and re-submitting could
+        // apply the vote twice.
+        if (err instanceof GovernanceTxError) {
+          const isTimeout = err.code === 'TX_TIMEOUT';
+          setError(err.remediation);
+          setSuccess(false);
+          setLifecycle(isTimeout ? 'confirming' : 'failed');
+          setTxHash(err.txHash ?? null);
+
+          recordSigningAttempt({
+            flow: resolvedOptions.expectedAction ?? 'governance',
+            success: false,
+            errorCode: err.code,
+            errorMessage: err.message,
+          });
+
+          updateToast(toastId, {
+            type: isTimeout ? 'warning' : 'error',
+            title: GOVERNANCE_ERROR_TITLES[err.code] ?? 'Governance action failed',
+            message: (
+              <TransactionErrorToast
+                message={err.message}
+                remediation={err.remediation}
+                technicalDetails={err.diagnostics}
+              />
+            ),
+            txHash: err.txHash,
+            // Only offer a retry when the action provably did not land.
+            action: err.resubmitSafe ? { label: 'Retry', onClick: retry } : undefined,
+          });
+
+          activeToastIdRef.current = null;
+          return { ok: false, error: err.remediation, kind: 'governance' };
         }
 
         const formattedErr = formatContractError(err);
@@ -416,7 +553,7 @@ export function useTransaction(): UseTransactionResult {
         });
 
         activeToastIdRef.current = null;
-        return null;
+        return { ok: false, error: formattedErr.userFriendlyMessage, kind: 'contract' };
       } finally {
         inFlightRef.current = false;
         inFlightKeysRef.current.delete(opKey);
@@ -444,13 +581,22 @@ export function useTransaction(): UseTransactionResult {
   const signingModal = useMemo(() => {
     if (!isSigning) return null;
     return (
-      <div className="fixed inset-0 z-[999] flex items-center justify-center bg-black/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wallet-signing-title"
+        className="fixed inset-0 z-[999] flex items-center justify-center bg-black/50 p-4"
+      >
         <div className="w-full max-w-md rounded-[32px] border border-surface-variant bg-surface-container-lowest p-8 text-center shadow-2xl">
           <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <span className="material-symbols-outlined animate-spin text-3xl">sync</span>
+            <span className="material-symbols-outlined animate-spin text-3xl" aria-hidden="true">
+              sync
+            </span>
           </div>
-          <h2 className="text-xl font-bold">Waiting for wallet signature...</h2>
-          <p className="mt-3 text-sm text-on-surface-variant">
+          <h2 id="wallet-signing-title" className="text-xl font-bold">
+            Waiting for wallet signature...
+          </h2>
+          <p role="status" aria-live="polite" className="mt-3 text-sm text-on-surface-variant">
             Please approve the transaction in your wallet to continue.
           </p>
         </div>

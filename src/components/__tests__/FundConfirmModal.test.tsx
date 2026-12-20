@@ -72,6 +72,8 @@ vi.mock('../../utils/soroban', () => ({
   getTokenAllowance: (...args: unknown[]) => getTokenAllowance(...args),
   buildApproveTokenTransaction: (...args: unknown[]) => buildApproveTokenTransaction(...args),
   fundInvoice: (...args: unknown[]) => fundInvoice(...args),
+  InvoiceStateChangedError: class InvoiceStateChangedError extends Error {},
+  preflightInvoiceState: vi.fn(async (inv: unknown) => inv),
   submitSignedTransaction: (...args: unknown[]) => submitSignedTransaction(...args),
   getPayerScoresBatch: vi.fn().mockResolvedValue(new Map()),
 }));
@@ -203,7 +205,13 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
 
       await waitFor(() => expect(fundInvoice).toHaveBeenCalledTimes(1));
-      expect(fundInvoice).toHaveBeenCalledWith(expect.any(String), mockInvoice.id);
+      expect(fundInvoice).toHaveBeenCalledWith(
+        expect.any(String),
+        mockInvoice.id,
+        expect.objectContaining({
+          preflightedInvoice: expect.objectContaining({ id: mockInvoice.id }),
+        })
+      );
       expect(submitSignedTransaction).toHaveBeenCalledTimes(1);
     });
 
@@ -230,15 +238,15 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Fund Invoice' }));
 
-      // useTransaction surfaces the contract error in a toast; the modal falls
-      // back to its generic banner because the hook error is set asynchronously.
+      // useTransaction surfaces the contract error in a toast; the modal now
+      // shows the error returned directly from execute (no stale state).
       await waitFor(() =>
         expect(updateToast).toHaveBeenCalledWith(
           'toast-id',
           expect.objectContaining({ type: 'error' })
         )
       );
-      expect(await screen.findByText('An unknown error occurred')).toBeInTheDocument();
+      expect(await screen.findByText('Insufficient balance to complete the contract operation.')).toBeInTheDocument();
     });
   });
 
@@ -300,7 +308,7 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       );
     });
 
-    it('shows the funding-error message when approval fails', async () => {
+    it('shows no funding error when approval is user-cancelled', async () => {
       buildApproveTokenTransaction.mockRejectedValue(new Error('User rejected tx'));
 
       render(<LPDashboard />);
@@ -314,9 +322,14 @@ describe('FundConfirmModal (via LPDashboard)', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: 'Approve USDC' }));
 
-      await waitFor(() => {
-        expect(screen.getByText('Approval failed.')).toBeInTheDocument();
-      });
+      // User cancellation: the hook shows an info toast, the modal shows no error banner.
+      await waitFor(() =>
+        expect(updateToast).toHaveBeenCalledWith(
+          'toast-id',
+          expect.objectContaining({ type: 'info', title: 'Transaction cancelled' })
+        )
+      );
+      expect(screen.queryByText('Approval failed.')).not.toBeInTheDocument();
     });
   });
 
@@ -334,5 +347,19 @@ describe('FundConfirmModal (via LPDashboard)', () => {
     expect(fundInvoice).not.toHaveBeenCalled();
     expect(buildApproveTokenTransaction).not.toHaveBeenCalled();
     expect(submitSignedTransaction).not.toHaveBeenCalled();
+  });
+
+  it('validates funding confirmation parameters and allowance consistency', async () => {
+    getTokenAllowance.mockResolvedValue(10000000000n);
+
+    render(<LPDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Fund' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Fund Invoice' })).toBeEnabled();
+    });
+
+    // Derives correct discount yield on invoice #7 (discount_rate 500 = 5%)
+    expect(screen.getByText(/5\.00%/i)).toBeInTheDocument();
   });
 });

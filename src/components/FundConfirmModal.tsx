@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
+import { Trans, useTranslation } from 'react-i18next';
 import TokenSelector, { TokenAmount } from './TokenSelector';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -9,10 +10,13 @@ import {
   fundInvoice,
   getTokenAllowance,
   Invoice,
+  InvoiceStateChangedError,
+  preflightInvoiceState,
   submitSignedTransaction,
 } from '@/utils/soroban';
 import { formatTokenAmount, calculateYield } from '@/utils/format';
 import { PayerScoreResult } from '@/utils/soroban';
+import { formatBpsPercent } from '@/utils/locale-number';
 import { fetchProtocolParameters } from '@/utils/governance';
 import FieldTooltip from './FieldTooltip';
 import { trackFunnelStep } from '@/lib/funnel-tracking';
@@ -32,8 +36,10 @@ export default function FundConfirmModal({
   onSuccess,
   payerScore,
 }: FundConfirmModalProps) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
   const { address } = useWallet();
-  const { execute, loading: txLoading, error: txError, signingModal } = useTransaction();
+  const { execute, loading: txLoading, signingModal } = useTransaction();
   const isApproving = txLoading; // or more specific state if needed
   const isFunding = txLoading;
   const { tokens, tokenMap, defaultToken } = useApprovedTokens();
@@ -75,13 +81,14 @@ export default function FundConfirmModal({
         });
         setAllowance(nextAllowance);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to fetch token allowance.';
+        const message =
+          error instanceof Error ? error.message : t('moneyFlows.fund.allowanceFailed');
         setFundingError(message);
       } finally {
         setIsCheckingAllowance(false);
       }
     },
-    [defaultToken]
+    [defaultToken, t]
   );
 
   useEffect(() => {
@@ -139,22 +146,28 @@ export default function FundConfirmModal({
       },
       {
         expectedAction: 'approve',
-        title: `Approving ${selectedToken?.symbol || 'token'}...`,
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: `${selectedToken?.symbol || 'Token'} approved`,
-        successMessage: `Allowance updated for ${formatTokenAmount(
-          invoice.amount,
-          selectedToken || selectedInvoiceToken!
-        )}.`,
+        invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
+        title: t('moneyFlows.fund.approvingTitle', {
+          symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
+        }),
+        pendingMessage: t('moneyFlows.common.waitingSignature'),
+        successTitle: t('moneyFlows.fund.approvedTitle', {
+          symbol: selectedToken?.symbol || t('moneyFlows.common.token'),
+        }),
+        successMessage: t('moneyFlows.fund.approvedMessage', {
+          amount: formatTokenAmount(invoice.amount, selectedToken || selectedInvoiceToken!, locale),
+        }),
       }
     );
 
-    if (!result) {
-      trackFunnelStep('lp_funding', 'failed', {
-        step: 'approve',
-        reason: txError ?? 'Approval failed.',
-      });
-      setFundingError(txError ?? 'Approval failed.');
+    if (!result.ok) {
+      if (result.kind !== 'cancelled') {
+        trackFunnelStep('lp_funding', 'failed', {
+          step: 'approve',
+          reason: result.error,
+        });
+        setFundingError(result.error);
+      }
       return;
     }
 
@@ -172,32 +185,46 @@ export default function FundConfirmModal({
       invoiceId: invoice.id.toString(),
     });
 
+    let preflightedInvoice: Invoice;
+    try {
+      preflightedInvoice = await preflightInvoiceState(invoice);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : t('moneyFlows.fund.verifyFailed');
+      trackFunnelStep('lp_funding', 'failed', { step: 'preflight', reason: message });
+      setFundingError(message);
+      if (err instanceof InvoiceStateChangedError) {
+        onSuccess();
+      }
+      return;
+    }
+
     const result = await execute(
       async (signTx) => {
-        const tx = await fundInvoice(address, invoice.id);
+        const tx = await fundInvoice(address, invoice.id, { preflightedInvoice });
         return submitSignedTransaction({ tx, signTx });
       },
       {
         expectedAction: 'fund_invoice',
-        title: 'Funding invoice...',
-        pendingMessage: 'Waiting for wallet signature...',
-        successTitle: 'Invoice funded successfully!',
-        successMessage: 'Your funding transaction is confirmed.',
+        invoiceToken: selectedToken ?? selectedInvoiceToken ?? undefined,
+        title: t('moneyFlows.fund.funding'),
+        pendingMessage: t('moneyFlows.common.waitingSignature'),
+        successTitle: t('moneyFlows.fund.fundedTitle'),
+        successMessage: t('moneyFlows.fund.fundedMessage'),
       }
     );
 
-    if (result) {
+    if (result.ok) {
       trackFunnelStep('lp_funding', 'completed', {
         token: selectedToken?.symbol || 'token',
         invoiceId: invoice.id.toString(),
       });
       onSuccess();
-    } else {
+    } else if (result.kind !== 'cancelled') {
       trackFunnelStep('lp_funding', 'failed', {
         step: 'fund',
-        reason: txError ?? 'Funding failed.',
+        reason: result.error,
       });
-      setFundingError(txError ?? 'An unknown error occurred');
+      setFundingError(result.error);
     }
   };
 
@@ -215,7 +242,7 @@ export default function FundConfirmModal({
       {/* Header with Step Tracker */}
       <div className="sticky top-0 bg-surface-container-low border-b border-surface-dim z-10 px-6 py-4 flex items-center justify-between">
         <h4 id="modal-title" className="text-xl font-bold">
-          Fund Invoice #{invoice.id.toString()}
+          {t('moneyFlows.fund.title', { id: invoice.id.toString() })}
         </h4>
 
         {needsApproval && (
@@ -234,7 +261,7 @@ export default function FundConfirmModal({
               >
                 1
               </div>
-              <span className="text-sm font-bold">Approve</span>
+              <span className="text-sm font-bold">{t('moneyFlows.fund.stepApprove')}</span>
             </div>
             <div className="w-12 h-px bg-surface-variant"></div>
             <div
@@ -251,7 +278,7 @@ export default function FundConfirmModal({
               >
                 2
               </div>
-              <span className="text-sm font-bold">Fund</span>
+              <span className="text-sm font-bold">{t('moneyFlows.fund.stepFund')}</span>
             </div>
           </div>
         )}
@@ -260,14 +287,14 @@ export default function FundConfirmModal({
             <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold bg-primary text-surface-container-lowest">
               ✓
             </div>
-            <span className="text-sm font-bold">Allowance Sufficient</span>
+            <span className="text-sm font-bold">{t('moneyFlows.fund.allowanceSufficient')}</span>
           </div>
         )}
 
         <button
           onClick={onClose}
           className="p-2 hover:bg-surface-variant/20 rounded-full text-on-surface-variant"
-          aria-label="Close modal"
+          aria-label={t('moneyFlows.common.close')}
         >
           <span className="material-symbols-outlined shrink-0">close</span>
         </button>
@@ -278,13 +305,13 @@ export default function FundConfirmModal({
         <div className="w-full max-w-2xl bg-surface-container-lowest">
           <div className="mb-6 space-y-4">
             <TokenSelector
-              label="Funding token"
+              label={t('moneyFlows.fund.tokenLabel')}
               value={selectedTokenId || ''}
               tokens={tokens}
               onChange={(val) => setSelectedTokenId(val)}
               showBalances
-              hint={isTokenMismatch ? '' : "Funding must match the invoice's denomination."}
-              error={isTokenMismatch ? 'Currency mismatch' : undefined}
+              hint={isTokenMismatch ? '' : t('moneyFlows.fund.tokenHint')}
+              error={isTokenMismatch ? t('moneyFlows.fund.currencyMismatchShort') : undefined}
             />
           </div>
 
@@ -298,11 +325,18 @@ export default function FundConfirmModal({
             <div className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-4 flex items-center gap-4 text-amber-800">
               <span className="material-symbols-outlined text-amber-600">warning</span>
               <p className="text-sm font-medium">
-                This invoice is denominated in{' '}
-                <strong>{tokenMap.get(invoice.token || '')?.symbol || 'another token'}</strong>. You
-                must fund with{' '}
-                <strong>{tokenMap.get(invoice.token || '')?.symbol || 'the required token'}</strong>
-                .
+                <Trans
+                  i18nKey="moneyFlows.fund.mismatchWarning"
+                  values={{
+                    symbol:
+                      tokenMap.get(invoice.token || '')?.symbol ||
+                      t('moneyFlows.fund.anotherToken'),
+                    required:
+                      tokenMap.get(invoice.token || '')?.symbol ||
+                      t('moneyFlows.fund.requiredToken'),
+                  }}
+                  components={{ b: <strong /> }}
+                />
               </p>
             </div>
           )}
@@ -312,19 +346,21 @@ export default function FundConfirmModal({
             <div className="animate-in slide-in-from-right-8 duration-300">
               <div className="mb-8">
                 <span className="bg-primary/10 text-primary px-3 py-1 rounded-full text-sm font-bold tracking-wide">
-                  1 of 2
+                  {t('moneyFlows.fund.stepCount', { step: 1 })}
                 </span>
                 <h2 className="text-3xl font-bold mt-4 mb-2">
-                  Approve {selectedToken?.symbol || tokenSymbol}
+                  {t('moneyFlows.fund.approveToken', {
+                    symbol: selectedToken?.symbol || tokenSymbol,
+                  })}
                 </h2>
                 <p className="text-lg text-on-surface-variant">
                   {isCheckingAllowance
-                    ? 'Checking current allowance...'
-                    : `You're authorising ILN to spend ${
-                        selectedToken
-                          ? formatTokenAmount(invoice.amount, selectedToken)
-                          : `${invoice.amount.toString()} ${tokenSymbol}`
-                      } from your wallet. This is a one-time approval.`}
+                    ? t('moneyFlows.fund.checkingAllowance')
+                    : t('moneyFlows.fund.authorising', {
+                        amount: selectedToken
+                          ? formatTokenAmount(invoice.amount, selectedToken, locale)
+                          : `${invoice.amount.toString()} ${tokenSymbol}`,
+                      })}
                 </p>
               </div>
 
@@ -333,16 +369,14 @@ export default function FundConfirmModal({
                   onClick={() => setFaqExpanded(!faqExpanded)}
                   className="w-full px-6 py-4 flex items-center justify-between bg-surface-container-low hover:bg-surface-variant/20 transition-colors text-left"
                 >
-                  <span className="font-bold">Why do I need to do this?</span>
+                  <span className="font-bold">{t('moneyFlows.fund.faqQuestion')}</span>
                   <span className="material-symbols-outlined">
                     {faqExpanded ? 'expand_less' : 'expand_more'}
                   </span>
                 </button>
                 {faqExpanded && (
                   <div className="px-6 py-4 bg-surface-container-lowest text-sm text-on-surface-variant border-t border-outline-variant/30">
-                    Smart contracts cannot pull funds from your wallet automatically. You must first
-                    generate an approval transaction granting the ILN contract permission to
-                    transfer the Exact amount of USDC required for this invoice.
+                    {t('moneyFlows.fund.faqAnswer')}
                   </div>
                 )}
               </div>
@@ -356,10 +390,10 @@ export default function FundConfirmModal({
                   {isApproving ? (
                     <>
                       <span className="w-5 h-5 border-2 border-surface-container-lowest border-t-transparent rounded-full animate-spin"></span>
-                      Approving... (check your Freighter extension)
+                      {t('moneyFlows.fund.approving')}
                     </>
                   ) : (
-                    `Approve ${tokenSymbol}`
+                    t('moneyFlows.fund.approveToken', { symbol: tokenSymbol })
                   )}
                 </button>
                 <button
@@ -367,7 +401,7 @@ export default function FundConfirmModal({
                   disabled={isApproving}
                   className="px-8 py-4 rounded-xl font-bold text-lg border border-outline-variant hover:bg-surface-dim transition-colors disabled:opacity-50"
                 >
-                  Cancel
+                  {t('moneyFlows.common.cancel')}
                 </button>
               </div>
             </div>
@@ -379,34 +413,36 @@ export default function FundConfirmModal({
               <div className="mb-8">
                 {needsApproval ? (
                   <span className="bg-primary/10 text-primary px-3 py-1 rounded-full text-sm font-bold tracking-wide">
-                    2 of 2
+                    {t('moneyFlows.fund.stepCount', { step: 2 })}
                   </span>
                 ) : null}
-                <h2 className="text-3xl font-bold mt-4 mb-2">Fund Invoice</h2>
-                <p className="text-lg text-on-surface-variant">
-                  Review the money flow and authorize the funding transaction.
-                </p>
+                <h2 className="text-3xl font-bold mt-4 mb-2">{t('moneyFlows.fund.fundInvoice')}</h2>
+                <p className="text-lg text-on-surface-variant">{t('moneyFlows.fund.review')}</p>
               </div>
 
               <div className="bg-surface-container-low rounded-2xl p-6 mb-8 border border-outline-variant/20 space-y-4">
                 <div className="flex justify-between items-center mb-2">
                   <div className="flex justify-between text-base flex-1">
-                    <span className="text-on-surface-variant">Selected Token:</span>
-                    <span className="font-bold">{selectedToken?.symbol || 'Unknown'}</span>
+                    <span className="text-on-surface-variant">
+                      {t('moneyFlows.fund.selectedToken')}
+                    </span>
+                    <span className="font-bold">
+                      {selectedToken?.symbol || t('moneyFlows.fund.unknownToken')}
+                    </span>
                   </div>
                   {protocolFeeBps === 0 && (
                     <span className="ml-4 bg-green-100 text-green-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-green-200 uppercase tracking-wider whitespace-nowrap">
-                      0% Protocol Fee
+                      {t('moneyFlows.fund.zeroFee')}
                     </span>
                   )}
                 </div>
 
                 <div className="flex justify-between text-base">
-                  <span className="text-on-surface-variant">You will send:</span>
+                  <span className="text-on-surface-variant">{t('moneyFlows.fund.youSend')}</span>
                   <span className="font-bold text-xl">
                     {selectedInvoiceToken ? (
                       <TokenAmount
-                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken)}
+                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken, locale)}
                         token={selectedInvoiceToken}
                       />
                     ) : null}
@@ -415,13 +451,14 @@ export default function FundConfirmModal({
                 <div className="h-px bg-surface-dim"></div>
 
                 <div className="flex justify-between text-sm text-green-600 font-medium">
-                  <span>Freelancer receives immediately:</span>
+                  <span>{t('moneyFlows.fund.freelancerReceives')}</span>
                   <span className="text-base">
                     {selectedInvoiceToken ? (
                       <TokenAmount
                         amount={formatTokenAmount(
                           invoice.amount - calculateYield(invoice.amount, invoice.discount_rate),
-                          selectedInvoiceToken
+                          selectedInvoiceToken,
+                          locale
                         )}
                         token={selectedInvoiceToken}
                       />
@@ -430,11 +467,11 @@ export default function FundConfirmModal({
                 </div>
 
                 <div className="flex justify-between text-sm">
-                  <span className="text-on-surface-variant">You receive on settlement:</span>
+                  <span className="text-on-surface-variant">{t('moneyFlows.fund.youReceive')}</span>
                   <span className="text-base font-bold">
                     {selectedInvoiceToken ? (
                       <TokenAmount
-                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken)}
+                        amount={formatTokenAmount(invoice.amount, selectedInvoiceToken, locale)}
                         token={selectedInvoiceToken}
                       />
                     ) : null}
@@ -442,19 +479,20 @@ export default function FundConfirmModal({
                 </div>
 
                 <div className="flex justify-between text-sm border-t border-surface-dim pt-4">
-                  <span className="text-on-surface-variant">Your yield (discount):</span>
+                  <span className="text-on-surface-variant">{t('moneyFlows.fund.yourYield')}</span>
                   <span className="font-bold text-green-600 text-base">
                     {selectedInvoiceToken ? (
                       <div className="flex items-center gap-2">
                         <span>
                           {formatTokenAmount(
                             calculateYield(invoice.amount, invoice.discount_rate),
-                            selectedInvoiceToken
+                            selectedInvoiceToken,
+                            locale
                           )}{' '}
                           {selectedInvoiceToken.symbol}
                         </span>
                         <span className="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs">
-                          {(invoice.discount_rate / 100).toFixed(2)}%
+                          {formatBpsPercent(invoice.discount_rate, locale)}
                         </span>
                       </div>
                     ) : null}
@@ -464,9 +502,9 @@ export default function FundConfirmModal({
                 {protocolFeeBps !== null && protocolFeeBps > 0 && (
                   <div className="flex justify-between text-sm">
                     <div className="flex items-center text-on-surface-variant text-sm">
-                      <span>Protocol fee ({protocolFeeBps} bps):</span>
+                      <span>{t('moneyFlows.fund.protocolFee', { bps: protocolFeeBps })}</span>
                       <FieldTooltip
-                        content="This fee funds ILN protocol development and the treasury"
+                        content={t('moneyFlows.fund.protocolFeeTooltip')}
                         trigger={
                           <span className="material-symbols-outlined text-[16px] cursor-help">
                             info
@@ -480,23 +518,32 @@ export default function FundConfirmModal({
                         (calculateYield(invoice.amount, invoice.discount_rate) *
                           BigInt(protocolFeeBps)) /
                           10000n,
-                        selectedInvoiceToken!
+                        selectedInvoiceToken!,
+                        locale
                       )}
                     </span>
                   </div>
                 )}
 
                 <div className="flex justify-between text-sm border-t border-surface-dim pt-4">
-                  <span className="text-on-surface-variant">Days until due:</span>
+                  <span className="text-on-surface-variant">
+                    {t('moneyFlows.fund.daysUntilDue')}
+                  </span>
                   <span className="font-bold text-on-surface">
-                    {Math.max(0, Math.ceil((Number(invoice.due_date) - renderedAtSeconds) / 86400))}{' '}
-                    days
+                    {t('moneyFlows.fund.days', {
+                      count: Math.max(
+                        0,
+                        Math.ceil((Number(invoice.due_date) - renderedAtSeconds) / 86400)
+                      ),
+                    })}
                   </span>
                 </div>
 
                 {payerScore !== undefined && payerScore !== null && (
                   <div className="flex justify-between text-sm">
-                    <span className="text-on-surface-variant">Payer reputation:</span>
+                    <span className="text-on-surface-variant">
+                      {t('moneyFlows.fund.payerReputation')}
+                    </span>
                     <span className="font-bold text-on-surface">{payerScore.score} / 100</span>
                   </div>
                 )}
@@ -511,12 +558,12 @@ export default function FundConfirmModal({
                   {isFunding ? (
                     <>
                       <span className="w-5 h-5 border-2 border-surface-container-lowest border-t-transparent rounded-full animate-spin"></span>
-                      Funding invoice...
+                      {t('moneyFlows.fund.funding')}
                     </>
                   ) : isTokenMismatch ? (
-                    'Currency Mismatch'
+                    t('moneyFlows.fund.currencyMismatch')
                   ) : (
-                    'Fund Invoice'
+                    t('moneyFlows.fund.fundInvoice')
                   )}
                 </button>
                 <button
@@ -524,7 +571,7 @@ export default function FundConfirmModal({
                   disabled={isFunding}
                   className="px-8 py-4 rounded-xl font-bold text-lg border border-outline-variant hover:bg-surface-dim transition-colors disabled:opacity-50"
                 >
-                  Cancel
+                  {t('moneyFlows.common.cancel')}
                 </button>
               </div>
             </div>

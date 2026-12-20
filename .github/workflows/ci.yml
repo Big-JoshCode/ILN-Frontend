@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    # The nightly testnet smoke workflow runs against `dev`. Gate that branch
+    # with the same frozen-install / lockfile checks as main and develop so a
+    # corrupted or outdated lockfile can never break the scheduled run again.
+    branches: [main, develop, dev]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, dev]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -48,6 +51,31 @@ jobs:
           echo "### Lockfile integrity" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Frozen install left tracked dependency declarations unmodified." >> "$GITHUB_STEP_SUMMARY"
+
+  database-migrations:
+    name: Database migration checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.0.0'
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Verify migration versions and rollback scripts
+        run: pnpm db:verify
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run migration tests
+        run: pnpm exec vitest run __tests__/supabase-migrations.test.ts
 
   lint:
     runs-on: ubuntu-latest
@@ -162,8 +190,8 @@ jobs:
       - name: Run tests with full coverage
         # This scans all of src/ for the Codecov report below (informational,
         # fail_ci_if_error: false) - it deliberately zeroes out the thresholds
-        # from vitest.config.ts, which are scoped to the contract layer only
-        # and are already enforced by contract-tests.yml.
+        # from vitest.config.ts. Contract-layer threshold enforcement lives in
+        # contract-tests.yml when that workflow runs for the target branch/PR.
         run: >-
           pnpm exec vitest run
           --coverage
@@ -213,6 +241,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
+        # Source maps are uploaded when the Sentry secrets are available. They are not exposed
+        # to pull requests from forks, whose builds skip the upload.
+        env:
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm run build
 
   config-drift:

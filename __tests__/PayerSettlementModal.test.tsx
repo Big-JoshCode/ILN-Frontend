@@ -54,6 +54,34 @@ describe('PayerSettlementModal', () => {
     vi.clearAllMocks();
   });
 
+  it('exposes dialog semantics, pressed payment options, and closes on Escape', () => {
+    render(
+      <PayerSettlementModal
+        invoice={mockInvoice}
+        token={mockToken}
+        isOpen={true}
+        onClose={mockOnClose}
+        onConfirm={mockOnConfirm}
+        submitting={false}
+      />
+    );
+
+    const dialog = screen.getByRole('dialog', { name: /settle invoice #123/i });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('button', { name: /close settlement modal/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /full amount/i })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('button', { name: /partial/i })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
   it('renders correct invoice information', () => {
     render(
       <PayerSettlementModal
@@ -195,5 +223,16 @@ describe('PayerSettlementModal', () => {
     const feeDisplay = await screen.findByTestId('protocol-fee-display');
     expect(feeDisplay).toBeInTheDocument();
     expect(feeDisplay).toHaveTextContent('0% fee');
+  });
+
+  it('accurately parses partial amount without floating-point precision loss', async () => {
+    const { parseUnitsExact } = await import('../src/components/PayerSettlementModal');
+    // 7 decimals
+    expect(parseUnitsExact('1.5', 7)).toBe(15000000n);
+    expect(parseUnitsExact('0.0000001', 7)).toBe(1n);
+    expect(parseUnitsExact('100.1234567', 7)).toBe(1001234567n);
+    // handles invalid strings gracefully
+    expect(parseUnitsExact('', 7)).toBe(0n);
+    expect(parseUnitsExact('abc', 7)).toBe(0n);
   });
 });

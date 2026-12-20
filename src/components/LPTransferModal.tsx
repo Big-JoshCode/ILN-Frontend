@@ -9,18 +9,18 @@ import TokenSelector from './TokenSelector';
 import { formatTokenAmount } from '@/utils/format';
 import type { ApprovedToken } from '@/hooks/useApprovedTokens';
 import DestinationConfirmationInput from './DestinationConfirmationInput';
+import { getRpcClient } from '@/utils/rpc-client';
+import { getInclusionFee } from '@/utils/fees';
 import {
   TransactionBuilder,
   Operation,
   Address,
   nativeToScVal,
-  BASE_FEE,
   rpc,
 } from '@stellar/stellar-sdk';
 import {
   CONTRACT_ID,
   NETWORK_PASSPHRASE,
-  RPC_URL,
   TESTNET_EURC_TOKEN_ID,
   TESTNET_USDC_TOKEN_ID,
   TESTNET_XLM_TOKEN_ID,
@@ -71,10 +71,10 @@ interface LPTransferModalProps {
 }
 
 async function buildTransferLPPositionTx(funder: string, invoiceId: bigint, newOwner: string) {
-  const server = new rpc.Server(RPC_URL);
+  const server = getRpcClient();
   const account = await server.getAccount(funder);
   const tx = new TransactionBuilder(account, {
-    fee: BASE_FEE,
+    fee: await getInclusionFee(),
     networkPassphrase: NETWORK_PASSPHRASE,
   })
     .addOperation(
@@ -96,7 +96,7 @@ async function buildTransferLPPositionTx(funder: string, invoiceId: bigint, newO
 
 export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTransferModalProps) {
   const { address } = useWallet();
-  const { execute, loading, error: txError } = useTransaction();
+  const { execute, loading, signingModal } = useTransaction();
   const initialTokenId = invoice.token ?? TESTNET_USDC_TOKEN_ID;
   const [recipient, setRecipient] = useState('');
   const [isDestinationConfirmed, setIsDestinationConfirmed] = useState(false);
@@ -153,11 +153,11 @@ export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTrans
 
     try {
       const tx = await buildTransferLPPositionTx(address!, invoice.id, recipient.trim());
-      const txHash = await execute(
+      const txResult = await execute(
         tx,
         `Transfer ${formatTokenAmount(invoice.amount, selectedToken)} LP position #${invoice.id}`
       );
-      if (txHash) {
+      if (txResult.ok) {
         onSuccess(invoice, recipient.trim());
       }
     } catch (e: any) {
@@ -165,7 +165,7 @@ export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTrans
     }
   };
 
-  const displayError = validationError ?? txError;
+  const displayError = validationError;
 
   return (
     <div
@@ -287,6 +287,7 @@ export default function LPTransferModal({ invoice, onClose, onSuccess }: LPTrans
           </div>
         </form>
       </div>
+      {signingModal}
     </div>
   );
 }

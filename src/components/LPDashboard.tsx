@@ -10,13 +10,15 @@ import { useToast } from '@/context/ToastContext';
 import { TokenAmount } from './TokenSelector';
 import InvoiceFilterBar from './InvoiceFilterBar';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
+import { useBalances } from '@/hooks/useBalances';
 import { applyInvoiceFilters, useInvoiceFilters } from '@/hooks/useInvoiceFilters';
 import { useInvoices } from '@/hooks/queries';
 import SkeletonRow, { LP_DISCOVERY_COLUMNS } from './SkeletonRow';
 import LPRiskSummaryPanel from './LPRiskSummaryPanel';
+import LPMaturityExposure from './LPMaturityExposure';
 
 import { claimDefault, getTokenAllowance, Invoice, submitSignedTransaction } from '@/utils/soroban';
-import { formatAddress, formatDate, formatTokenAmount, calculateYield } from '@/utils/format';
+import { formatAddress, formatTokenAmount, calculateYield } from '@/utils/format';
 import { useWatchlist } from '@/hooks/useWatchlist';
 import { usePayerScores } from '@/hooks/usePayerScores';
 import RiskBadge from './RiskBadge';
@@ -42,6 +44,7 @@ import InsurancePoolPanel from './InsurancePoolPanel';
 import { useInsurance } from '@/hooks/useInsurance';
 import LPWidgetLayoutManager from './LPWidgetLayoutManager';
 import { useLPWidgetLayout } from '@/hooks/useLPWidgetLayout';
+import { formatDueDate } from '@/utils/dates';
 
 type Tab = 'discovery' | 'my-funded' | 'watchlist' | 'earnings-history';
 
@@ -50,11 +53,32 @@ export default function LPDashboard() {
   const { address, connect } = useWallet();
   const { addToast } = useToast();
   const { execute, signingModal } = useTransaction();
-  const { tokenMap, defaultToken } = useApprovedTokens();
+  const { tokens = [], tokenMap, defaultToken } = useApprovedTokens();
   const { t } = useTranslation();
   const { isEnrolled: isEnrolledInInsurance } = useInsurance();
 
-  const { data: invoices = [], isLoading: loading, dataUpdatedAt, refetch } = useInvoices();
+  const {
+    data: invoices = [],
+    isLoading: loading,
+    isError: invoicesError,
+    dataUpdatedAt,
+    refetch,
+  } = useInvoices();
+
+  // Wallet balances are a separate RPC read from invoice state. The LP capital
+  // breakdown must never treat an unread balance as zero committed capital.
+  const {
+    balances: walletBalances,
+    unavailable: unavailableBalanceIds,
+    isLoading: balancesLoading,
+  } = useBalances(tokens, Boolean(address));
+  const walletBalanceStatus = !address
+    ? 'not-connected'
+    : unavailableBalanceIds.size > 0 && walletBalances.size === 0
+      ? 'unavailable'
+      : balancesLoading && walletBalances.size === 0
+        ? 'loading'
+        : 'verified';
 
   const [activeTab, setActiveTab] = useState<Tab>('discovery');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -185,6 +209,8 @@ export default function LPDashboard() {
         return submitSignedTransaction({ tx, signTx });
       },
       {
+        expectedAction: 'claim_default',
+        idempotencyKey: `claim_default:${address}:${invoice.id.toString()}`,
         title: `Claiming default for #${invoice.id.toString()}...`,
         pendingMessage: 'Waiting for wallet signature...',
         successTitle: 'Default claimed',
@@ -421,7 +447,7 @@ export default function LPDashboard() {
       id: 'due_date',
       label: 'Due Date',
       sortable: true,
-      renderCell: (inv) => <span className="text-sm">{formatDate(inv.due_date)}</span>,
+      renderCell: (inv) => <span className="text-sm">{formatDueDate(inv.due_date)}</span>,
     },
     {
       id: 'yield',
@@ -691,6 +717,19 @@ export default function LPDashboard() {
                   <LPRiskSummaryPanel
                     invoices={myFundedInvoicesBase}
                     onFilterByRisk={handleRiskFilter}
+                    dataUpdatedAt={dataUpdatedAt}
+                    isLoading={loading}
+                    isError={invoicesError}
+                    onRetry={() => void refetch()}
+                  />
+                )}
+                {visibleWidgets.some((w) => w.id === 'risk-summary') && (
+                  <LPMaturityExposure
+                    invoices={myFundedInvoicesBase}
+                    isLoading={loading}
+                    isError={invoicesError}
+                    dataUpdatedAt={dataUpdatedAt}
+                    onRetry={() => void refetch()}
                   />
                 )}
                 {riskFilter !== 'all' && (
@@ -719,6 +758,7 @@ export default function LPDashboard() {
               {visibleWidgets.some((w) => w.id === 'portfolio-table') && (
                 <ErrorBoundary onRetry={() => void refetch()}>
                   <LPPortfolio
+                    walletAddress={address}
                     invoices={myFundedInvoices}
                     isLoading={loading}
                     onClaimDefault={handleClaimDefault}
@@ -729,6 +769,8 @@ export default function LPDashboard() {
                     defaultToken={defaultToken}
                     onTransfer={(inv) => setTransferInvoice(inv)}
                     isEnrolledInInsurance={isEnrolledInInsurance}
+                    walletBalances={walletBalances}
+                    walletBalanceStatus={walletBalanceStatus}
                   />
                 </ErrorBoundary>
               )}
@@ -902,7 +944,7 @@ export default function LPDashboard() {
                               {(invoice.discount_rate / 100).toFixed(2)}%
                             </span>
                           </td>
-                          <td className="px-6 py-5 text-sm">{formatDate(invoice.due_date)}</td>
+                          <td className="px-6 py-5 text-sm">{formatDueDate(invoice.due_date)}</td>
                           <td className="px-6 py-5 font-bold text-green-600 dark:text-green-400">
                             <TokenAwareAmount
                               amount={calculateYield(invoice.amount, invoice.discount_rate)}

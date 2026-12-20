@@ -12,7 +12,8 @@ import InvoiceTimeline from '@/components/InvoiceTimeline';
 import { CONTRACT_ID, NETWORK_NAME } from '@/constants';
 import { useWallet } from '@/context/WalletContext';
 import { useToast } from '@/context/ToastContext';
-import { formatAddress, formatDate, formatUSDC, tokenAmountToNumber } from '@/utils/format';
+import { formatAddress, formatUSDC, tokenAmountToNumber } from '@/utils/format';
+import { getExplorerContractUrl } from '@/utils/explorer';
 import { type Invoice } from '@/utils/soroban';
 import { useInvoices } from '@/hooks/queries';
 import InvoiceStatusBadge from '@/components/InvoiceStatusBadge';
@@ -23,8 +24,9 @@ import SkeletonRow from '@/components/SkeletonRow';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import PageHeader from '@/components/PageHeader';
 import { useVisibleWindow } from '@/hooks/useVisibleWindow';
+import { formatDueDate } from '@/utils/dates';
 
-const STELLAR_EXPERT_CONTRACT_URL = `https://stellar.expert/explorer/${NETWORK_NAME.toLowerCase()}/contract/${CONTRACT_ID}`;
+const STELLAR_EXPERT_CONTRACT_URL = getExplorerContractUrl(CONTRACT_ID, NETWORK_NAME);
 
 /**
  * Skeleton cell widths for the freelancer invoice table, matching its columns:
@@ -442,7 +444,7 @@ export default function DashboardPage() {
                           <td className="px-4 md:px-6 py-5">
                             {(invoice.discount_rate / 100).toFixed(2)}%
                           </td>
-                          <td className="px-4 md:px-6 py-5">{formatDate(invoice.due_date)}</td>
+                          <td className="px-4 md:px-6 py-5">{formatDueDate(invoice.due_date)}</td>
                           <td className="px-4 md:px-6 py-5">
                             <InvoiceStatusBadge status={invoice.status} />
                           </td>
@@ -455,14 +457,16 @@ export default function DashboardPage() {
                                 >
                                   Public invoice page
                                 </Link>
-                                <a
-                                  className="text-xs font-medium text-primary hover:underline"
-                                  href={STELLAR_EXPERT_CONTRACT_URL}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  Stellar Expert
-                                </a>
+                                {STELLAR_EXPERT_CONTRACT_URL && (
+                                  <a
+                                    className="text-xs font-medium text-primary hover:underline"
+                                    href={STELLAR_EXPERT_CONTRACT_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    Stellar Expert
+                                  </a>
+                                )}
                               </div>
 
                               {/* Row Action Menu */}

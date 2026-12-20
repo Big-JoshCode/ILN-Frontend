@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useEffect, useState, useCallback } from 'react';
+import { use, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import ActivityFeed from '@/components/ActivityFeed';
@@ -10,6 +10,7 @@ import ShareInvoiceButton from '@/components/ShareInvoiceButton';
 import MarkPaidButton from '@/components/MarkPaidButton';
 import LPTransferModal from '@/components/LPTransferModal';
 import FundConfirmModal from '@/components/FundConfirmModal';
+import FundingAllocation from '@/components/FundingAllocation';
 import DisputeInvoiceModal from '@/components/DisputeInvoiceModal';
 import InvoiceStatusBadge from '@/components/InvoiceStatusBadge';
 import InvoiceLifecycleTimeline from '@/components/InvoiceLifecycleTimeline';
@@ -17,9 +18,10 @@ import InvoiceNftCard from '@/components/InvoiceNftCard';
 import LPWhitelistManager from '@/components/invoices/LPWhitelistManager';
 import { useWallet } from '@/context/WalletContext';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
-import { formatAddress, formatDate, formatUSDC } from '@/utils/format';
+import { formatAddress, formatUSDC } from '@/utils/format';
 import { getInvoice, type Invoice } from '@/utils/soroban';
 import { NEXT_PUBLIC_NFT_ENABLED } from '@/constants';
+import { formatDueDate } from '@/utils/dates';
 
 type LoadState = 'loading' | 'success' | 'error';
 
@@ -33,18 +35,37 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
   const [showTransfer, setShowTransfer] = useState(false);
   const [showFund, setShowFund] = useState(false);
   const [showDispute, setShowDispute] = useState(false);
-  const invoiceId = BigInt(id);
+
+  const parsedId = useMemo(() => {
+    try {
+      if (!id || !/^\d+$/.test(id.trim())) return null;
+      return BigInt(id.trim());
+    } catch {
+      return null;
+    }
+  }, [id]);
 
   const fetchInvoice = useCallback(async () => {
+    if (parsedId === null) {
+      setError('Invalid invoice ID.');
+      setLoadState('error');
+      return;
+    }
     try {
       setLoadState('loading');
-      setInvoice(await getInvoice(invoiceId));
+      const data = await getInvoice(parsedId);
+      if (!data) {
+        setError('The requested invoice does not exist.');
+        setLoadState('error');
+        return;
+      }
+      setInvoice(data);
       setLoadState('success');
     } catch {
       setError('Failed to load invoice details.');
       setLoadState('error');
     }
-  }, [invoiceId]);
+  }, [parsedId]);
 
   useEffect(() => {
     void fetchInvoice();
@@ -75,8 +96,9 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const tokenSymbol =
-    tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '')?.symbol ?? 'USDC';
+  const invoiceId = invoice.id;
+  const invoiceToken = tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '');
+  const tokenSymbol = invoiceToken?.symbol ?? 'USDC';
 
   return (
     <main className="min-h-screen">
@@ -97,7 +119,9 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
                 data={{
                   tokenSymbol,
                   amountFormatted: formatUSDC(invoice.amount),
-                  dueDateFormatted: formatDate(invoice.due_date),
+                  dueDateFormatted: formatDueDate(invoice.due_date),
+                  source: 'Stellar Soroban invoice contract',
+                  asOfLedger: invoice.asOfLedger,
                 }}
               />
               {/* Sharing is offered to the submitter (#23). */}
@@ -136,6 +160,11 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
                   <MarkPaidButton
                     invoice={invoice}
                     walletAddress={address}
+                    invoiceToken={
+                      tokenMap.get(invoice.token ?? defaultToken?.contractId ?? '') ??
+                      defaultToken ??
+                      undefined
+                    }
                     onPaid={(paid) => setInvoice(paid)}
                   />
                   {invoice.status === 'Funded' &&
@@ -169,7 +198,12 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
             <div className="flex items-start justify-between gap-4 border-b border-outline-variant/10 pb-4">
               <div>
                 <p className="text-sm text-on-surface-variant">Current status</p>
-                <div className="mt-2">
+                <div
+                  className="mt-2"
+                  role="status"
+                  aria-live="polite"
+                  aria-label={`Invoice status: ${invoice.status}`}
+                >
                   <InvoiceStatusBadge status={invoice.status} />
                 </div>
               </div>
@@ -202,9 +236,16 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
               ) : null}
               <DetailRow label="Face value" value={formatUSDC(invoice.amount)} strong />
               <DetailRow label="Discount" value={`${(invoice.discount_rate / 100).toFixed(2)}%`} />
-              <DetailRow label="Due date" value={formatDate(invoice.due_date)} />
+              <DetailRow label="Due date" value={formatDueDate(invoice.due_date)} />
             </dl>
           </article>
+
+          <FundingAllocation
+            invoiceId={invoiceId}
+            walletAddress={address}
+            token={invoiceToken ?? defaultToken ?? { symbol: 'USDC', decimals: 6 }}
+            refreshKey={invoice.funder}
+          />
 
           {NEXT_PUBLIC_NFT_ENABLED ? (
             <InvoiceNftCard

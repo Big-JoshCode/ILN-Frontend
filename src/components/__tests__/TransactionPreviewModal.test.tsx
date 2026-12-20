@@ -40,7 +40,7 @@ describe('TransactionPreviewModal', () => {
     expect(screen.getByText('fund_invoice')).toBeInTheDocument();
     expect(screen.getByText('Source Account:')).toBeInTheDocument();
     expect(screen.getByText('Transaction Fee:')).toBeInTheDocument();
-    expect(screen.getByText('100 stroops')).toBeInTheDocument();
+    expect(screen.getByText('0.00001 XLM (100 stroops)')).toBeInTheDocument();
     expect(screen.getByText('1 Operation')).toBeInTheDocument();
   });
 
@@ -55,9 +55,7 @@ describe('TransactionPreviewModal', () => {
     );
 
     expect(screen.getByText('Unable to decode transaction')).toBeInTheDocument();
-    expect(
-      screen.getByText(/could not be decoded/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/could not be decoded/)).toBeInTheDocument();
   });
 
   it('shows a prominent warning when the decoded payload mismatches the expected UI action', () => {
@@ -72,7 +70,9 @@ describe('TransactionPreviewModal', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Suspicious transaction pattern detected');
-    expect(screen.getByText(/Expected cast_vote, but the payload calls fund_invoice/)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Expected cast_vote, but the payload calls fund_invoice'
+    );
   });
 
   it('calls onConfirm when Sign Transaction button is clicked', () => {
@@ -194,5 +194,82 @@ describe('TransactionPreviewModal', () => {
     expect(screen.getByText('address')).toBeInTheDocument();
     expect(screen.getByText('u64')).toBeInTheDocument();
     expect(screen.getByText('i128')).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      action: 'fund_invoice' as const,
+      args: [
+        { name: 'arg0', value: 'GABC...', type: 'address' },
+        { name: 'arg1', value: '42', type: 'u64' },
+        { name: 'arg2', value: '10000000', type: 'i128' },
+      ],
+      expected: ['Funder:', 'you (GABC...)', 'Invoice ID:', '#42', 'Amount:', '10 USDC'],
+    },
+    {
+      action: 'mark_paid' as const,
+      args: [
+        { name: 'arg0', value: '42', type: 'u64' },
+        { name: 'arg1', value: '2500000', type: 'i128' },
+      ],
+      expected: ['Invoice ID:', '#42', 'Paid amount:', '2.5 USDC'],
+    },
+    {
+      action: 'submit_invoice' as const,
+      args: [
+        { name: 'arg0', value: 'GABC...', type: 'address' },
+        { name: 'arg1', value: 'GDEF...', type: 'address' },
+        { name: 'arg2', value: '10000000', type: 'i128' },
+        { name: 'arg3', value: '1799808000', type: 'u64' },
+        { name: 'arg4', value: '500', type: 'u32' },
+        { name: 'arg5', value: 'CUSDC...', type: 'address' },
+        { name: 'arg6', value: 'REF42', type: 'string' },
+      ],
+      expected: [
+        'Amount:',
+        '10 USDC',
+        'Due date:',
+        'Jan 13, 2027 UTC',
+        'Discount rate:',
+        '5.00% (500 bps)',
+      ],
+    },
+    {
+      action: 'approve' as const,
+      args: [
+        { name: 'arg0', value: 'GABC...', type: 'address' },
+        { name: 'arg1', value: 'GDEF...', type: 'address' },
+        { name: 'arg2', value: '10000000', type: 'i128' },
+        { name: 'arg3', value: '1799808000', type: 'u32' },
+      ],
+      expected: ['Allowance:', '10 USDC', 'Expiration:', 'Jan 13, 2027 UTC'],
+    },
+  ])('renders human-readable $action arguments', ({ action, args, expected }) => {
+    render(
+      <TransactionPreviewModal
+        decoded={{
+          ...mockDecoded,
+          operations: [
+            {
+              ...mockDecoded.operations[0],
+              functionName: action,
+              args,
+            },
+          ],
+        }}
+        expectedAction={action}
+        previewContext={{
+          walletAddress: 'GABC...',
+          invoiceToken: { symbol: 'USDC', decimals: 6 },
+        }}
+        rawXdr="AAAA..."
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    expected.forEach((text) => {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
   });
 });

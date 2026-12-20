@@ -266,13 +266,16 @@ describe('soroban – appealDefault', () => {
 describe('soroban – disputeInvoice', () => {
   beforeEach(() => setupSuccess());
   it('builds a dispute_invoice transaction', async () => {
-    const tx = await disputeInvoice(ADDR, 1n, 'reason_hash');
+    const tx = await disputeInvoice(ADDR, 1n, 'ab'.repeat(32));
     expect(tx).toBeDefined();
+  });
+  it('rejects a reason hash that is not 32 bytes', async () => {
+    await expect(disputeInvoice(ADDR, 1n, 'reason_hash')).rejects.toThrow('32 bytes');
   });
   it('throws on simulation failure', async () => {
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(false);
     mockServer.simulateTransaction.mockResolvedValue({ error: 'fail' });
-    await expect(disputeInvoice(ADDR, 1n, 'hash')).rejects.toThrow('Simulation failed');
+    await expect(disputeInvoice(ADDR, 1n, 'ab'.repeat(32))).rejects.toThrow('Simulation failed');
   });
 });
 
@@ -327,7 +330,7 @@ describe('soroban – updateInvoice', () => {
 describe('soroban – getReferralStats', () => {
   beforeEach(() => setupSuccess({ total_invoices: 5, total_volume: 1000n }));
   it('returns referral stats on success', async () => {
-    const s = await getReferralStats('REF123');
+    const s = await getReferralStats('1A2B3C4D');
     expect(s.total_invoices).toBe(5);
   });
   it('returns zero stats on failure', async () => {
@@ -821,7 +824,7 @@ describe('soroban – submitInvoiceTransaction sim error without error field', (
 describe('soroban – getReferralStats exception path', () => {
   it('returns zero stats on exception', async () => {
     mockServer.simulateTransaction.mockRejectedValue(new Error('network error'));
-    const s = await getReferralStats('CODE');
+    const s = await getReferralStats('1A2B3C4D');
     expect(s.total_invoices).toBe(0);
     expect(s.total_volume).toBe(0n);
   });
@@ -1649,7 +1652,7 @@ describe('soroban – getReferralStats default fallbacks', () => {
     (rpc.Api.isSimulationSuccess as any).mockReturnValue(true);
     mockServer.simulateTransaction.mockResolvedValue({ result: { retval: {} } });
     (scValToNative as any).mockReturnValue({});
-    const stats = await getReferralStats('CODE');
+    const stats = await getReferralStats('1A2B3C4D');
     expect(stats.total_invoices).toBe(0);
     expect(stats.total_volume).toBe(0n);
   });

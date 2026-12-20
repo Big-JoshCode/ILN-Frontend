@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Resend } from 'resend';
 import { getSupabaseAdmin } from '@/lib/supabase';
 import { routeAlert } from '@/lib/alert-routing';
-import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
+import { checkRateLimit, getClientKey } from "@/lib/rate-limit";
+import { mapWithConcurrency, postWebhook } from "@/lib/net/safe-egress";
 
 /**
  * Instatus incoming webhook (#937 delivery + #936 alert-routing fan-out).
@@ -25,6 +27,21 @@ import { checkRateLimit, getClientKey } from '@/lib/rate-limit';
 
 const WEBHOOK_RATE_LIMIT_MAX = 60;
 const WEBHOOK_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const WEBHOOK_TIMESTAMP_TOLERANCE_MS = 5 * 60 * 1000;
+const seenWebhookIds = new Map<string, number>();
+const WEBHOOK_CONCURRENCY = 5;
+const WEBHOOK_TIMEOUT_MS = 5000;
+
+function verifyWebhookSignature(rawBody: string, signature: string | null, timestamp: string | null) {
+  const secret = process.env.STATUS_WEBHOOK_SECRET;
+  if (!secret || !signature || !timestamp) return false;
+  const timestampMs = Number(timestamp);
+  if (!Number.isFinite(timestampMs) || Math.abs(Date.now() - timestampMs) > WEBHOOK_TIMESTAMP_TOLERANCE_MS) return false;
+  const expected = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  const supplied = signature.replace(/^sha256=/, '');
+  if (supplied.length !== expected.length) return false;
+  return timingSafeEqual(Buffer.from(supplied, 'utf8'), Buffer.from(expected, 'utf8'));
+}
 
 interface InstatusWebhookPayload {
   page: { id: string; name: string };
@@ -54,14 +71,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
   }
 
-  const secret = req.headers.get('x-status-webhook-secret');
-  if (!process.env.STATUS_WEBHOOK_SECRET || secret !== process.env.STATUS_WEBHOOK_SECRET) {
+  const rawBody = await req.text();
+  const timestamp = req.headers.get('x-status-webhook-timestamp');
+  const signature = req.headers.get('x-status-webhook-signature');
+  if (!verifyWebhookSignature(rawBody, signature, timestamp)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const deliveryId = req.headers.get('x-status-webhook-id');
+  if (deliveryId && seenWebhookIds.has(deliveryId)) {
+    return NextResponse.json({ received: true, duplicate: true });
+  }
+  if (deliveryId) {
+    seenWebhookIds.set(deliveryId, Date.now());
+    for (const [id, seenAt] of seenWebhookIds) if (Date.now() - seenAt > WEBHOOK_TIMESTAMP_TOLERANCE_MS) seenWebhookIds.delete(id);
   }
 
   let payload: InstatusWebhookPayload;
   try {
-    payload = await req.json();
+    payload = JSON.parse(rawBody) as InstatusWebhookPayload;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
@@ -122,23 +149,27 @@ export async function POST(req: NextRequest) {
         results.failed += 1;
       }
 
-      if (sub.webhook_url) {
-        try {
-          await fetch(sub.webhook_url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              incidentId: incident.id,
-              name: incident.name,
-              status: incident.status,
-              url: incident.url,
-            }),
-          });
-          results.webhooked += 1;
-        } catch (err) {
-          console.error('Error posting to subscriber webhook:', err);
-          results.failed += 1;
-        }
+    }
+
+    // Webhook deliveries run with bounded concurrency and a per-request timeout,
+    // so one slow subscriber cannot delay the others. Non-2xx responses and
+    // redirects count as failures.
+    const webhookSubs = (subscribers ?? []).filter((sub) => sub.webhook_url);
+    const webhookPayload = {
+      incidentId: incident.id,
+      name: incident.name,
+      status: incident.status,
+      url: incident.url,
+    };
+    const deliveries = await mapWithConcurrency(webhookSubs, WEBHOOK_CONCURRENCY, (sub) =>
+      postWebhook(sub.webhook_url as string, webhookPayload, WEBHOOK_TIMEOUT_MS),
+    );
+    for (const [index, delivery] of deliveries.entries()) {
+      if (delivery.ok) {
+        results.webhooked += 1;
+      } else {
+        console.error(`Webhook delivery failed for subscriber ${index}:`, delivery.error ?? delivery.status);
+        results.failed += 1;
       }
     }
 

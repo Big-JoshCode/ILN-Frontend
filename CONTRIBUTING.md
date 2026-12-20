@@ -175,6 +175,14 @@ Read [docs/architecture.md](docs/architecture.md) first. Some questions have alr
 
 - **GraphQL**: the frontend reads data over REST, Soroban RPC, Horizon, and the indexer's REST/WebSocket endpoints. The decision to adopt, defer, or drop GraphQL is made in [#929](https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/929) and recorded in the status section of [docs/graphql-query-guidelines.md](docs/graphql-query-guidelines.md). Read both before proposing a GraphQL client or layer.
 
+### Adding a contract call
+
+Contract-call changes must follow the [contract call checklist](docs/adding-a-contract-call.md).
+It covers the builder, explicit ScVal types, signing preview, error mapping, idempotency,
+cache invalidation, tests, and end-to-end verification.
+Before adding a UI flow, check the [contract entry-point coverage matrix](docs/contract-coverage-matrix.md)
+and refresh its generated references with `node scripts/contract-coverage-matrix.mjs`.
+
 ### Data Fetching and React Query Architecture
 
 For full architectural specifications, key factories, caching defaults, and mutation patterns, consult the canonical **[Data-Fetching Architecture Guide](docs/data-fetching-architecture.md)** and **[Architecture Overview](docs/architecture.md)**.
@@ -204,6 +212,29 @@ To ensure consistent caching, loading states, and bundle efficiency across the a
      // eslint-disable-next-line no-restricted-syntax, no-restricted-imports -- Legacy inline exception or client-only action
      ```
    - Provide a concise comment documenting why a custom hook in `src/hooks/queries` was not used.
+
+### Contract Arguments: Explicit `ScVal` Types
+
+`nativeToScVal(value)` infers the Soroban type from the JavaScript value, so a
+32-byte hex hash silently becomes a `String` where the contract expects
+`BytesN<32>`. The `iln/explicit-scval-type` lint rule requires an explicit type in
+`src/utils/**`, `src/lib/**` and `src/components/**`:
+
+```ts
+nativeToScVal(invoiceId, { type: 'u64' }); // ok
+xdr.ScVal.scvBool(requireOracle); // ok: constructor states the type
+nativeToScVal(value); // error
+```
+
+Booleans are not exempt: the rule cannot know a variable's type, and
+`xdr.ScVal.scvBool` is just as short.
+
+### Money-Flow Copy Must Be Translated
+
+The funding, payment, dispute, payer and signing-preview screens are covered by
+`i18next/no-literal-string` (see `eslint.config.mjs`). Put copy in both
+`public/locales/en` and `public/locales/es`, and mark addresses, hashes, XDR and
+function names with `translate="no"`.
 
 ### Type Safety: `as any` Casts
 
@@ -235,6 +266,18 @@ Bare `as any` casts silently defeat TypeScript and were the source of a 60+ inst
 We use **ESLint** and **Prettier** to maintain consistent code quality.
 
 #### Linting
+
+Production files under `src/` and `app/` must not call `Math.random()` to
+generate displayed values or transaction identifiers. The ESLint
+`no-restricted-properties` rule enforces this. Use `crypto.randomUUID()` for
+client-side IDs. The only file allowlist is retry jitter in
+`src/lib/contract-events.ts`, `src/lib/indexer-client.ts`, and
+`src/lib/indexer-websocket.ts`; each use carries a reason in a nearby comment.
+Temporary synthetic-data sites carry a line-specific lint suppression and a
+link to the issue that will remove them. New exceptions require the same
+justification and review.
+Calls to functions named `generateMock*` or `generateSynthetic*` are also
+blocked in production modules by `local/no-synthetic-data-generator`.
 
 ```bash
 # Check for linting errors

@@ -1,22 +1,18 @@
 import {
-  scValToNative,
-  xdr,
-  rpc,
-  nativeToScVal,
-  TransactionBuilder,
-  Operation,
   Account,
+  Address,
   BASE_FEE,
+  nativeToScVal,
+  Operation,
+  rpc,
+  scValToNative,
+  TransactionBuilder,
+  xdr,
 } from '@stellar/stellar-sdk';
 import { dedupedFetch, TTL } from '@/lib/horizonClient';
 import { getHorizonBaseUrl } from '@/lib/horizon';
-import {
-  NFT_CONTRACT_ID,
-  NFT_EVENT_HINTS,
-  NFT_METADATA_METHOD,
-  RPC_URL,
-  NETWORK_PASSPHRASE,
-} from '@/constants';
+import { NETWORK_PASSPHRASE, NFT_CONTRACT_ID, NFT_EVENT_HINTS } from '@/constants';
+import { getRpcClient } from '@/utils/rpc-client';
 
 export interface InvoiceNftTransfer {
   txHash: string;
@@ -27,11 +23,16 @@ export interface InvoiceNftTransfer {
 }
 
 export interface InvoiceNftMetadata {
-  name?: string;
-  description?: string;
+  invoiceId: bigint;
+  amount: bigint;
+  dueDate: number;
+  discountRate: number;
+  token: string;
+  owner: string;
+  mintedAt: number;
+  name: string;
+  description: string;
   image?: string;
-  attributes?: Array<{ trait_type?: string; value?: unknown }>;
-  raw?: unknown;
 }
 
 export type InvoiceNftStatus = 'none' | 'minted' | 'burned' | 'error';
@@ -69,9 +70,87 @@ function parseEventHints(raw: string): Record<HintType, string[]> {
 }
 
 const G_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
+const server = getRpcClient();
+const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 function isGAddress(value: unknown): value is string {
   return typeof value === 'string' && G_ADDRESS_RE.test(value);
+}
+
+function parseAddress(value: unknown): string | undefined {
+  if (isGAddress(value)) return value;
+  if (value instanceof Address) {
+    const address = value.toString();
+    return isGAddress(address) ? address : undefined;
+  }
+  return undefined;
+}
+
+function unwrapOption(value: unknown): unknown | null {
+  if (Array.isArray(value)) return value[0] ?? null;
+  return value ?? null;
+}
+
+function parseContractMetadata(value: unknown): InvoiceNftMetadata | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const invoiceId = record.invoice_id;
+  const amount = record.amount;
+  const dueDate = record.due_date;
+  const discountRate = record.discount_rate;
+  const token = record.token;
+  const owner = parseAddress(record.owner);
+  const mintedAt = record.minted_at;
+
+  if (
+    invoiceId === undefined ||
+    amount === undefined ||
+    typeof dueDate !== 'number' ||
+    typeof discountRate !== 'number' ||
+    typeof token !== 'string' ||
+    !owner ||
+    typeof mintedAt !== 'number'
+  ) {
+    return undefined;
+  }
+
+  const normalizedInvoiceId = BigInt(invoiceId as string | number | bigint);
+  return {
+    invoiceId: normalizedInvoiceId,
+    amount: BigInt(amount as string | number | bigint),
+    dueDate,
+    discountRate,
+    token,
+    owner,
+    mintedAt,
+    name: `Invoice #${normalizedInvoiceId.toString()} NFT`,
+    description: `On-chain receipt for invoice #${normalizedInvoiceId.toString()}.`,
+  };
+}
+
+async function readNftContract(
+  method: 'query_nft_owner' | 'query_nft_metadata',
+  invoiceId: bigint
+) {
+  const tx = new TransactionBuilder(new Account(READ_ACCOUNT, '0'), {
+    fee: BASE_FEE,
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      Operation.invokeContractFunction({
+        contract: NFT_CONTRACT_ID,
+        function: method,
+        args: [nativeToScVal(invoiceId, { type: 'u64' })],
+      })
+    )
+    .setTimeout(30)
+    .build();
+
+  const result = await server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationSuccess(result) || !result.result?.retval) {
+    throw new Error(`Failed to query NFT ${method}.`);
+  }
+  return scValToNative(result.result.retval);
 }
 
 function safeToNumberMs(value: unknown): number | undefined {
@@ -134,17 +213,6 @@ function findTokenIdCandidate(value: unknown, tokenId: bigint): boolean {
   return false;
 }
 
-function findFirstUri(value: unknown): string | undefined {
-  const values = collectValuesDeep(value);
-  for (const v of values) {
-    if (typeof v !== 'string') continue;
-    const s = v.trim();
-    if (/^https?:\/\//i.test(s)) return s;
-    if (/^ipfs:\/\//i.test(s)) return s;
-  }
-  return undefined;
-}
-
 function findAddressPair(value: unknown): { from?: string; to?: string } {
   if (!value || typeof value !== 'object') return {};
   const obj = value as Record<string, unknown>;
@@ -191,73 +259,6 @@ function classifyEvent(
   if (from && to) return 'transfer';
   if (!from && to) return 'mint';
   return 'unknown';
-}
-
-async function fetchJson<T = unknown>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`Metadata fetch failed: ${res.status}`);
-  return (await res.json()) as T;
-}
-
-async function resolveMetadataFromUri(uri: string): Promise<InvoiceNftMetadata | undefined> {
-  const normalized = uri.startsWith('ipfs://')
-    ? `https://ipfs.io/ipfs/${uri.replace(/^ipfs:\/\//i, '')}`
-    : uri;
-  try {
-    const json = await fetchJson<Record<string, unknown>>(normalized);
-    const attributes = Array.isArray(json.attributes)
-      ? (json.attributes as Array<{ trait_type?: string; value?: unknown }>)
-      : undefined;
-    return {
-      name: typeof json.name === 'string' ? json.name : undefined,
-      description: typeof json.description === 'string' ? json.description : undefined,
-      image: typeof json.image === 'string' ? json.image : undefined,
-      attributes,
-      raw: json,
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-async function tryResolveMetadataFromRpc(tokenId: bigint): Promise<InvoiceNftMetadata | undefined> {
-  // Best-effort: call a configurable contract method that returns a URI-like string.
-  // If this fails (method missing / RPC not available), we silently fall back.
-  try {
-    const server = new rpc.Server(RPC_URL);
-    const READ_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-    const tx = new TransactionBuilder(new Account(READ_ACCOUNT, '0'), {
-      fee: BASE_FEE,
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        Operation.invokeContractFunction({
-          contract: NFT_CONTRACT_ID,
-          function: NFT_METADATA_METHOD,
-          args: [nativeToScVal(tokenId, { type: 'u64' })],
-        })
-      )
-      .setTimeout(30)
-      .build();
-
-    const sim = await server.simulateTransaction(tx);
-    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result?.retval) return undefined;
-    const native = scValToNative(sim.result.retval);
-
-    const uri =
-      typeof native === 'string'
-        ? native
-        : typeof (native as Record<string, unknown>)?.ok === 'string'
-          ? ((native as Record<string, unknown>).ok as string)
-          : typeof (native as Record<string, unknown>)?.Ok === 'string'
-            ? ((native as Record<string, unknown>).Ok as string)
-            : findFirstUri(native);
-
-    if (!uri) return undefined;
-    return await resolveMetadataFromUri(uri);
-  } catch {
-    return undefined;
-  }
 }
 
 interface HorizonTxRecord {
@@ -384,51 +385,60 @@ export async function fetchInvoiceNftState(invoiceId: bigint): Promise<InvoiceNf
   try {
     const state = await dedupedFetch(
       cacheKey,
-      async () => scanTransactionsForToken(tokenId),
+      async () => {
+        const [ownerValue, metadataValue] = await Promise.all([
+          readNftContract('query_nft_owner', tokenId),
+          readNftContract('query_nft_metadata', tokenId),
+        ]);
+        const unwrappedOwner = unwrapOption(ownerValue);
+        const unwrappedMetadata = unwrapOption(metadataValue);
+        const contractHolder = unwrappedOwner === null ? undefined : parseAddress(unwrappedOwner);
+        if (unwrappedOwner !== null && !contractHolder) {
+          throw new Error('Contract returned an invalid NFT owner.');
+        }
+        const metadata = parseContractMetadata(unwrappedMetadata);
+        if (unwrappedMetadata !== null && !metadata) {
+          throw new Error('Contract returned invalid NFT metadata.');
+        }
+
+        let history: Omit<InvoiceNftState, 'metadata'>;
+        try {
+          history = await scanTransactionsForToken(tokenId);
+        } catch (error) {
+          console.warn('Invoice NFT history is unavailable; using contract state.', {
+            invoiceId: tokenId.toString(),
+            error: error instanceof Error ? error.message : String(error),
+          });
+          history = { status: 'none', tokenId, transfers: [] };
+        }
+
+        if (
+          (history.currentHolder && history.currentHolder !== contractHolder) ||
+          (metadata && metadata.owner !== contractHolder) ||
+          (!metadata && Boolean(contractHolder))
+        ) {
+          console.warn(
+            'Invoice NFT history and contract state disagree; trusting contract reads.',
+            {
+              invoiceId: tokenId.toString(),
+              historyHolder: history.currentHolder,
+              contractHolder,
+              metadataOwner: metadata?.owner,
+            }
+          );
+        }
+
+        return {
+          ...history,
+          status: metadata ? 'minted' : history.burnTxHash ? 'burned' : 'none',
+          currentHolder: contractHolder,
+          metadata,
+        } satisfies InvoiceNftState;
+      },
       TTL.EVENTS
     );
 
-    // Metadata: try event-embedded URIs first (if present in transfer list later, we'd need raw events).
-    // With the current Horizon transaction shape, we can only do best-effort via scanning again for a URI.
-    // Keep it fast: only attempt RPC path if enabled by env and if NFT exists.
-    let metadata: InvoiceNftMetadata | undefined;
-
-    if (state.status !== 'none') {
-      // Fetch a tiny sample page and scan for a URI-like string.
-      try {
-        const base = getHorizonBaseUrl();
-        const url = `${base}/transactions?accounts=${encodeURIComponent(
-          NFT_CONTRACT_ID
-        )}&order=desc&limit=50`;
-        const pageResp = await fetchContractTransactionsPage(url);
-        const records = pageResp._embedded?.records ?? [];
-        for (const tx of records) {
-          const contractEvents = tx.events?.contractEvents ?? [];
-          for (const rawEvent of contractEvents) {
-            const decodedTopics = rawEvent.topics?.map((t) => tryDecodeScValBase64(t) ?? t) ?? [];
-            const decodedValue = tryDecodeScValBase64(rawEvent.value) ?? rawEvent.value;
-            if (!findTokenIdCandidate([decodedTopics, decodedValue], tokenId)) continue;
-            const uri = findFirstUri([decodedTopics, decodedValue]);
-            if (uri) {
-              metadata = await resolveMetadataFromUri(uri);
-              if (metadata) break;
-            }
-          }
-          if (metadata) break;
-        }
-      } catch {
-        // ignore
-      }
-
-      if (!metadata) {
-        metadata = await tryResolveMetadataFromRpc(tokenId);
-      }
-    }
-
-    return {
-      ...state,
-      metadata,
-    };
+    return state;
   } catch (err) {
     return {
       status: 'error',

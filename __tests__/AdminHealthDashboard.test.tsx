@@ -65,7 +65,7 @@ const mockHealth = {
   oracleLastUpdatedAt: Math.floor(Date.now() / 1000) - 600,
   contractVersion: 'testnet:CD3TE3IA',
   upgradeWindowStartsAt: Math.floor(Date.now() / 1000) + 3 * 86_400,
-  treasuryBalanceXlm: 123.45,
+  treasuryBalanceStroops: 1_234_500_000n,
 };
 
 const mockAdminActions = [
@@ -172,7 +172,9 @@ describe('AdminHealthDashboard', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue(['tx']);
+    executeReadyProposals.mockResolvedValue([
+      { status: 'executed', proposalId: 3, txHash: 'tx' },
+    ]);
   });
 
   it('renders a 403 state for non-admin wallets', () => {
@@ -269,7 +271,9 @@ describe('AdminHealthDashboard — audit logging', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue(['tx']);
+    executeReadyProposals.mockResolvedValue([
+      { status: 'executed', proposalId: 3, txHash: 'tx' },
+    ]);
     mockLogAdminAction.mockReset();
     mockApproveToken.mockReset();
     mockRemoveToken.mockReset();
@@ -351,6 +355,9 @@ describe('AdminHealthDashboard — audit logging', () => {
     const actions = mockLogAdminAction.mock.calls.map(([p]) => p.action);
     expect(actions).toContain('governance.execute_confirmed');
     expect(actions).toContain('governance.execute_succeeded');
+    expect(await screen.findByLabelText('Proposal execution summary')).toHaveTextContent(
+      'Proposal #3'
+    );
   });
 
   it('emits governance.execute_failed when executeReadyProposals rejects', async () => {
@@ -383,7 +390,9 @@ describe('AdminHealthDashboard — token management', () => {
     setProtocolPaused.mockReset();
     setProtocolPaused.mockResolvedValue({ txHash: 'abc', paused: true });
     executeReadyProposals.mockReset();
-    executeReadyProposals.mockResolvedValue(['tx']);
+    executeReadyProposals.mockResolvedValue([
+      { status: 'executed', proposalId: 3, txHash: 'tx' },
+    ]);
     mockLogAdminAction.mockReset();
     mockApproveToken.mockReset();
     mockApproveToken.mockResolvedValue('signed-xdr');

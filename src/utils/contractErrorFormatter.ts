@@ -1,3 +1,5 @@
+import { RpcTimeoutError } from './rpc-client';
+
 export interface ContractErrorResult {
   code: string;
   message: string;
@@ -38,11 +40,53 @@ export function formatContractError(error: unknown): ContractErrorResult {
     };
   }
 
+  if (\b404\b|account[^.]*?(not found|does not exist|not funded|unfunded)|not funded/i.test(message)) {
+    return {
+      code: 'ACCOUNT_NOT_FOUND',
+      message,
+      userFriendlyMessage:
+        'This account is not funded on this network. Fund it first, then try again.',
+      originalError: error,
+    };
+  }
+
+  if (/network unavailable|network unreachable|rpc unreachable/i.test(message)) {
+    return {
+      code: 'NETWORK_UNAVAILABLE',
+      message,
+      userFriendlyMessage: 'The network is unavailable right now. Please try again later.',
+      originalError: error,
+    };
+  }
+
+  if (
+    /CapExceeded|MaxInvoiceAmountExceeded|GlobalVolumeCapExceeded|cap\s*exceeded|Error\(Contract,\s*#(?:44|45)\)/i.test(
+      message
+    )
+  ) {
+    return {
+      code: 'CAP_EXCEEDED',
+      message,
+      userFriendlyMessage:
+        'The invoice amount or protocol TVL exceeds the active launch cap set by governance.',
+      originalError: error,
+    };
+  }
+
   if (/HostError|Simulation|TransactionSimulationFailed/i.test(message)) {
     return {
       code: 'SIMULATION_FAILED',
       message,
       userFriendlyMessage: 'Contract simulation failed. Please check transaction parameters.',
+      originalError: error,
+    };
+  }
+
+  if (error instanceof RpcTimeoutError || /RpcTimeoutError|timed out after \d+ ms/i.test(message)) {
+    return {
+      code: 'RPC_TIMEOUT',
+      message,
+      userFriendlyMessage: 'The network is slow to respond. Please try again in a moment.',
       originalError: error,
     };
   }

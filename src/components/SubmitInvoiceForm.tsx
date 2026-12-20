@@ -19,6 +19,7 @@ import FieldTooltip from './FieldTooltip';
 import { useWallet } from '@/context/WalletContext';
 import { useTransaction } from '@/hooks/useTransaction';
 import { useApprovedTokens } from '@/hooks/useApprovedTokens';
+import { useProtocolCaps } from '@/hooks/useProtocolCaps';
 import useAddressBook from '@/hooks/useAddressBook';
 import {
   getMinimumDueDate,
@@ -37,6 +38,7 @@ import {
 } from '@/utils/token-amount-input';
 import { submitInvoiceTransaction } from '@/utils/soroban';
 import { useToast } from '@/context/ToastContext';
+import { isValidReferralCode, normalizeReferralCode } from '@/utils/referrals';
 
 const INITIAL_FORM: InvoiceFormValues = {
   payer: '',
@@ -70,12 +72,43 @@ interface SubmitInvoiceFormProps {
   prefillId?: string;
 }
 
+const DISCOUNT_RATE_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+function isValidCalendarDate(date: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day, 0, 0, 0, 0);
+  return (
+    parsed.getFullYear() === year &&
+    parsed.getMonth() === month - 1 &&
+    parsed.getDate() === day
+  );
+}
+
+/**
+ * Multi-step invoice submission wizard (#1298).
+ *
+ * Validation & unit invariants:
+ * - Amount: sanitized and parsed as integer base units (`bigint`) using `getTokenInputDecimals(symbol)`
+ *   (USDC: 6, EURC/XLM: 7) to match `validateInvoiceForm`, avoiding floating-point rounding in the payload.
+ * - Payer: must be a valid Ed25519 Stellar public key and distinct from the connected freelancer wallet.
+ * - Due date: must be a valid calendar date (`YYYY-MM-DD` without rollover) strictly in the future and <= 365 days,
+ *   re-checked at submit time.
+ * - Discount rate: restricted to at most 2 decimal places (`1%` to `50%`, integer `100..5000` bps) so
+ *   sub-basis-point precision or trailing non-numeric characters cannot be silently truncated.
+ * - Token: explicit `form.tokenId` must resolve to an approved token (`isAllowed`) without falling back
+ *   to `defaultToken`.
+ * - Referral code: optional; when non-empty, must match `[A-Za-z0-9_-]{1,64}`.
+ */
 export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitInvoiceFormProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { addToast } = useToast();
-  const { execute, loading: txLoading, error: txError, signingModal } = useTransaction();
+  const { execute, loading: txLoading, signingModal } = useTransaction();
   const {
     address,
     isConnected,
@@ -108,7 +141,14 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<string | null>(null);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   // Optional referral code — captured client-side; passed to the contract.
-  const [referralCode, setReferralCode] = useState(() => searchParams.get('ref') ?? '');
+  // An invalid `?ref=` value is dropped, with a notice, instead of entering the form.
+  const [referralCode, setReferralCode] = useState(
+    () => normalizeReferralCode(searchParams.get('ref') ?? '') ?? ''
+  );
+  const [showRefNotice, setShowRefNotice] = useState(() => {
+    const ref = searchParams.get('ref');
+    return Boolean(ref) && !isValidReferralCode(ref!);
+  });
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -119,12 +159,20 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   );
 
   const effectiveTokenId = form.tokenId || defaultToken?.contractId || '';
-  const selectedToken = tokenMap.get(effectiveTokenId) ?? defaultToken ?? null;
+  const selectedToken = form.tokenId
+    ? (tokenMap.get(form.tokenId) ?? null)
+    : (defaultToken ?? null);
   const amountInputDecimals = getTokenInputDecimals(selectedToken?.symbol ?? 'USDC');
   const preview = getYieldPreview(form.amount, form.discountRate, amountInputDecimals);
   const amountEntryPreview = selectedToken
     ? formatAmountEntryPreview(form.amount, selectedToken.symbol)
     : null;
+
+  const { data: caps } = useProtocolCaps({
+    tokenId: effectiveTokenId,
+    tokenSymbol: selectedToken?.symbol ?? 'USDC',
+    tokenDecimals: amountInputDecimals,
+  });
 
   const { usdPrice } = useTokenPrice(selectedToken?.symbol);
   const parsedAmount = Number.parseFloat(form.amount);
@@ -138,21 +186,53 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
   const [addressBookQuery, setAddressBookQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
 
+  const canonicalReferralCode = normalizeReferralCode(referralCode);
+  // Informational only: an invalid code never blocks submission.
+  const referralNotice =
+    referralCode.trim() && !canonicalReferralCode
+      ? 'This referral code will be ignored. Codes are 8 characters using 0-9 and A-F.'
+      : undefined;
+
   const validationErrors = useMemo(() => {
     const errs = validateInvoiceForm(
       { ...form, tokenId: effectiveTokenId },
       isConnected,
       selectedToken?.decimals ?? 7,
-      selectedToken?.symbol ?? 'token'
+      selectedToken?.symbol ?? 'token',
+      Math.floor(Date.now() / 1000),
+      caps?.maxInvoiceAmount
     );
+    if (!errs.payer && address && form.payer.trim() === address) {
+      errs.payer = 'Payer address cannot be the same as your connected wallet.';
+    }
+    if (!errs.dueDate && form.dueDate && !isValidCalendarDate(form.dueDate)) {
+      errs.dueDate = 'Select a valid due date.';
+    }
+    if (!errs.discountRate && form.discountRate && !DISCOUNT_RATE_PATTERN.test(form.discountRate.trim())) {
+      errs.discountRate = 'Discount rate must have at most 2 decimal places (1% to 50%).';
+    }
     if (!selectedToken && !tokensLoading) {
-      errs.tokenId = t('submitForm.noTokensAvailable');
+      errs.tokenId = form.tokenId
+        ? 'Selected token is not approved or unavailable.'
+        : t('submitForm.noTokensAvailable');
+    } else if (selectedToken && selectedToken.isAllowed === false) {
+      errs.tokenId = 'Selected token is not currently approved.';
     }
     if (networkMismatch) {
       errs.wallet = t('submitForm.walletError', { network: NETWORK_NAME });
     }
     return errs;
-  }, [form, effectiveTokenId, isConnected, selectedToken, tokensLoading, networkMismatch, t]);
+  }, [
+    form,
+    effectiveTokenId,
+    isConnected,
+    address,
+    selectedToken,
+    tokensLoading,
+    networkMismatch,
+    caps?.maxInvoiceAmount,
+    t,
+  ]);
 
   const displayErrors = useMemo(() => {
     const combined: Record<string, string | undefined> = { ...errors };
@@ -250,7 +330,9 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     } else if (e.key === 'Enter' && highlightedIndex >= 0) {
       e.preventDefault();
       const selectedAddress = filtered[highlightedIndex];
-      handleSelectAddress(selectedAddress.address);
+      if (selectedAddress) {
+        handleSelectAddress(selectedAddress.address);
+      }
     }
   };
 
@@ -270,15 +352,24 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
     }
 
     const amount = parseAmountToUnits(form.amount, amountInputDecimals);
-    const dueDate = toUnixTimestamp(form.dueDate);
-    const discountRate = parseDiscountRateToBps(form.discountRate);
+    const dueDate = isValidCalendarDate(form.dueDate) ? toUnixTimestamp(form.dueDate) : null;
+    const discountRate = DISCOUNT_RATE_PATTERN.test(form.discountRate.trim())
+      ? parseDiscountRateToBps(form.discountRate)
+      : null;
+    const nowInSeconds = Math.floor(Date.now() / 1000);
 
     if (
       !address ||
       !selectedToken ||
+      selectedToken.isAllowed === false ||
+      form.payer.trim() === address ||
       amount === null ||
+      amount <= 0n ||
       dueDate === null ||
-      discountRate === null
+      dueDate <= nowInSeconds ||
+      discountRate === null ||
+      discountRate < 100 ||
+      discountRate > 5000
     ) {
       setErrors({ submit: t('submitForm.reviewFormValues') });
       return;
@@ -297,9 +388,11 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
           discountRate,
           signTx,
           token: selectedToken.contractId,
-          referralCode: referralCode.trim(),
+          referralCode: canonicalReferralCode ?? undefined,
         }),
       {
+        expectedAction: 'submit_invoice',
+        invoiceToken: selectedToken,
         title: 'Submitting invoice to Stellar testnet...',
         pendingMessage: 'Waiting for wallet signature...',
         successTitle: 'Invoice submitted',
@@ -307,20 +400,28 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
       }
     );
 
-    if (!result) {
-      setErrors({ submit: txError ?? 'The transaction did not complete successfully.' });
+    if (!result.ok) {
+      let submitError = result.error ?? 'The transaction did not complete successfully.';
+      if (
+        /CapExceeded|MaxInvoiceAmountExceeded|GlobalVolumeCapExceeded|cap\s*exceeded/i.test(
+          submitError
+        )
+      ) {
+        submitError =
+          'The invoice amount exceeds the current governance launch cap. Please reduce the invoice amount and try again.';
+      }
+      setErrors({ submit: submitError });
       return;
     }
 
-    const invoiceId = result.invoiceId.toString();
+    const invoiceId = result.result.invoiceId.toString();
     setSubmittedInvoiceId(invoiceId);
-    setLastTxHash(result.txHash);
+    setLastTxHash(result.result.txHash);
 
     // Best-effort per-invoice referral attribution. Never block on failure.
-    const trimmedReferral = referralCode.trim();
-    if (trimmedReferral) {
+    if (canonicalReferralCode) {
       try {
-        window.localStorage.setItem(`iln-referral-${invoiceId}`, trimmedReferral);
+        window.localStorage.setItem(`iln-referral-${invoiceId}`, canonicalReferralCode);
       } catch {
         // localStorage may be unavailable (private mode); attribution is best-effort.
       }
@@ -453,6 +554,10 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
           })}
         </div>
 
+        <p className="sr-only" role="status" aria-live="polite">
+          Step {step} of {STEPS.length}: {STEPS.find((item) => item.id === step)?.label}
+        </p>
+
         <form className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" onSubmit={handleSubmit}>
           <div className="space-y-5">
             {step === 1 ? (
@@ -564,8 +669,30 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
                         </span>
                       </p>
                     ) : null}
+                    {caps?.formattedMaxInvoiceAmount ? (
+                      <p
+                        className="mt-2 flex items-center gap-1.5 text-xs text-on-surface-variant font-medium"
+                        data-testid="max-invoice-cap-note"
+                      >
+                        <span
+                          className="material-symbols-outlined text-[15px] text-primary shrink-0"
+                          aria-hidden="true"
+                        >
+                          verified_user
+                        </span>
+                        <span>
+                          Maximum invoice amount during initial launch:{' '}
+                          {caps.formattedMaxInvoiceAmount}
+                        </span>
+                      </p>
+                    ) : null}
                   </Field>
-                  <Field label="Due date" error={displayErrors.dueDate} errorId="due-date-error">
+                  <Field
+                    label="Due date"
+                    hint="Due at 23:59:59 UTC on the selected date."
+                    error={displayErrors.dueDate}
+                    errorId="due-date-error"
+                  >
                     <input
                       aria-label="Due date"
                       value={form.dueDate}
@@ -579,16 +706,29 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
                     />
                   </Field>
                 </div>
+                {showRefNotice ? (
+                  <div role="status" className="flex items-start justify-between gap-3 text-sm">
+                    <p>The referral code in this link is invalid and was ignored.</p>
+                    <button
+                      type="button"
+                      className="font-bold text-primary"
+                      onClick={() => setShowRefNotice(false)}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                ) : null}
                 <Field
                   label="Referral code (optional)"
                   tooltip="If someone referred you to the network, enter their referral code here. Optional."
                   hint="Leave blank if you don't have one."
+                  error={referralNotice}
                 >
                   <input
                     value={referralCode}
                     onChange={(event) => setReferralCode(event.target.value)}
                     className="w-full rounded-2xl bg-surface-container-low px-4 py-3.5 text-sm border border-outline-variant/15 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-                    placeholder="e.g. ILN-FRIEND"
+                    placeholder="e.g. 1A2B3C4D"
                     autoComplete="off"
                     spellCheck={false}
                   />
@@ -667,7 +807,7 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
                 </p>
                 <div className="mt-4 space-y-3 text-sm">
                   <PreviewRow label="Payer" value={formatMiddle(form.payer)} />
-                  <PreviewRow label="Due date" value={form.dueDate || '-'} />
+                  <PreviewRow label="Due date" value={form.dueDate ? `${form.dueDate} UTC` : '-'} />
                   <PreviewRow
                     label="You will receive"
                     value={`${preview.payoutFormatted} ${selectedToken?.symbol ?? ''}`.trim()}
@@ -686,13 +826,20 @@ export default function SubmitInvoiceForm({ initialValues, prefillId }: SubmitIn
             ) : null}
 
             {displayErrors.submit ? (
-              <div className="rounded-2xl border border-error/15 bg-error-container/70 px-4 py-3 text-sm text-on-error-container">
+              <div
+                role="alert"
+                className="rounded-2xl border border-error/15 bg-error-container/70 px-4 py-3 text-sm text-on-error-container"
+              >
                 {displayErrors.submit}
               </div>
             ) : null}
 
             {submittedInvoiceId ? (
-              <div className="rounded-2xl border border-primary/15 bg-primary-container/35 px-4 py-4">
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-2xl border border-primary/15 bg-primary-container/35 px-4 py-4"
+              >
                 <p className="text-xs font-bold uppercase tracking-[0.22em] text-on-primary-container/80">
                   {t('submitForm.submissionSuccess')}
                 </p>
@@ -820,7 +967,7 @@ function Field({
       </div>
       {children}
       {error ? (
-        <p id={errorId} className="mt-2 text-xs font-bold text-error">
+        <p id={errorId} role="alert" className="mt-2 text-xs font-bold text-error">
           {error}
         </p>
       ) : null}

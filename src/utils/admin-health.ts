@@ -1,8 +1,10 @@
 import { GOVERNANCE_ADMIN_ADDRESS, CONTRACT_ID } from '@/constants';
 import { assertAdminAddress } from '@/lib/admin-gate';
+import { GovernanceTxError } from '@/lib/governance-tx';
 import { getAllInvoices, getNativeXlmBalance, type Invoice } from '@/utils/soroban';
 import {
   executeProposal,
+  fetchProposal,
   fetchParameterUpdates,
   fetchProposals,
   fetchSignerRotations,
@@ -19,8 +21,13 @@ export interface ProtocolHealth {
   oracleLastUpdatedAt: number;
   contractVersion: string;
   upgradeWindowStartsAt: number;
-  treasuryBalanceXlm: number;
+  treasuryBalanceStroops: bigint;
 }
+
+export type ReadyProposalExecutionResult =
+  | { status: 'executed'; proposalId: number; txHash: string }
+  | { status: 'failed'; proposalId: number; reason: string }
+  | { status: 'skipped'; proposalId: number; reason: string };
 
 export type AdminActionCategory = 'signer_rotation' | 'parameter_update' | 'pause' | 'veto';
 
@@ -51,10 +58,10 @@ export function isAdminAddress(address: string | null | undefined) {
 }
 
 export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
-  const [invoices, proposals, treasuryBalanceXlm] = await Promise.all([
+  const [invoices, proposals, treasuryBalanceStroops] = await Promise.all([
     getAllInvoices(),
     fetchProposals(),
-    getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0),
+    getNativeXlmBalance(GOVERNANCE_ADMIN_ADDRESS).catch(() => 0n),
   ]);
   const now = Math.floor(Date.now() / 1000);
   const disputedInvoices = invoices.filter((invoice) => invoice.status === 'Disputed');
@@ -74,7 +81,7 @@ export async function fetchProtocolHealth(): Promise<ProtocolHealth> {
     contractVersion:
       process.env.NEXT_PUBLIC_CONTRACT_VERSION ?? `testnet:${CONTRACT_ID.slice(0, 8)}`,
     upgradeWindowStartsAt: now + 5 * 24 * 60 * 60,
-    treasuryBalanceXlm,
+    treasuryBalanceStroops,
   };
 }
 
@@ -109,11 +116,13 @@ export async function fetchAdminActionHistory(): Promise<AdminActionItem[]> {
         description: `Routine parameter '${pu.parameter}' updated to ${pu.newValue}`,
         actor: GOVERNANCE_ADMIN_ADDRESS,
         timestamp: pu.updatedAt,
+        txHash: pu.txHash,
         isSecuritySensitive: false,
         metadata: {
           parameter: pu.parameter,
           newValue: pu.newValue,
-          proposalId: pu.proposalId,
+          // Direct governance-parameter writes have no enacting proposal.
+          proposalId: pu.proposalId ?? undefined,
         },
       })),
     ];
@@ -136,6 +145,7 @@ export async function setProtocolPaused(
   assertAdminAddress(adminAddress);
   await new Promise((resolve) => setTimeout(resolve, 250));
   protocolPaused = paused;
+  // eslint-disable-next-line no-restricted-properties -- Simulated pause hash pending on-chain implementation: https://github.com/Invoice-Liquidity-Network/ILN-Frontend/issues/1452
   return { txHash: Math.random().toString(16).slice(2, 18), paused };
 }
 
@@ -143,11 +153,51 @@ export async function executeReadyProposals(
   proposals: Proposal[],
   adminAddress: string,
   signTx: (txXdr: string) => Promise<string>
-) {
+): Promise<ReadyProposalExecutionResult[]> {
   // Fail fast for non-admin callers (#915) — see setProtocolPaused above.
   assertAdminAddress(adminAddress);
-  const results = await Promise.all(
-    proposals.map((proposal) => executeProposal(proposal.id, adminAddress, signTx))
-  );
+  const results: ReadyProposalExecutionResult[] = [];
+
+  for (const proposal of proposals) {
+    try {
+      const txHash = await executeProposal(proposal.id, adminAddress, signTx, {
+        readProposal: fetchProposal,
+      });
+      results.push({ status: 'executed', proposalId: proposal.id, txHash });
+    } catch (error) {
+      const isGovernanceError = error instanceof GovernanceTxError;
+      const code = isGovernanceError ? error.code : null;
+      const reason =
+        isGovernanceError && error.remediation
+          ? error.remediation
+          : error instanceof Error
+            ? error.message
+            : String(error);
+
+      if (code === 'USER_REJECTED') {
+        results.push({ status: 'failed', proposalId: proposal.id, reason });
+        for (const remaining of proposals.slice(results.length)) {
+          results.push({
+            status: 'skipped',
+            proposalId: remaining.id,
+            reason: 'Stopped after the wallet rejected the transaction.',
+          });
+        }
+        break;
+      }
+
+      if (code === 'PROPOSAL_NOT_EXECUTABLE' || code === 'PROPOSAL_NOT_FOUND') {
+        results.push({
+          status: 'skipped',
+          proposalId: proposal.id,
+          reason,
+        });
+        continue;
+      }
+
+      results.push({ status: 'failed', proposalId: proposal.id, reason });
+    }
+  }
+
   return results;
 }

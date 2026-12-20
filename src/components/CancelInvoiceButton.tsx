@@ -1,9 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import Dialog from '@/components/ui/Dialog';
 import { useToast } from '@/context/ToastContext';
 import { useTransaction } from '@/hooks/useTransaction';
-import { cancelInvoice, type Invoice } from '@/utils/soroban';
+import {
+  cancelInvoice,
+  InvoiceStateChangedError,
+  preflightInvoiceState,
+  type Invoice,
+} from '@/utils/soroban';
+
+/**
+ * Returns true only when an invoice is in the `Pending` state and has no
+ * funding or payment metadata attached.
+ *
+ * Assumptions & failure behavior:
+ * - Authorization requires the connected `walletAddress` to match
+ *   `invoice.freelancer` (case-insensitive).
+ * - Before building or signing the cancellation transaction, `confirmCancel`
+ *   re-fetches on-chain state via `getInvoice` so a stale UI cannot submit a
+ *   cancellation for an invoice that was funded in the meantime.
+ * - If `getInvoice` fails or reports a non-pending/funded state, signing is
+ *   aborted and no transaction is constructed.
+ */
+export function isInvoiceCancellable(invoice: Invoice): boolean {
+  return (
+    invoice.status === 'Pending' &&
+    !invoice.funder &&
+    !invoice.funded_at &&
+    (invoice.amount_paid ?? 0n) === 0n
+  );
+}
 
 interface CancelInvoiceButtonProps {
   invoice: Invoice;
@@ -20,17 +48,18 @@ export default function CancelInvoiceButton({
 }: CancelInvoiceButtonProps) {
   const [open, setOpen] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
-  const { execute } = useTransaction();
+  const titleId = useId();
+  const { execute, signingModal } = useTransaction();
   const { addToast, updateToast } = useToast();
   const canCancel =
     Boolean(walletAddress) &&
-    invoice.status === 'Pending' &&
+    isInvoiceCancellable(invoice) &&
     invoice.freelancer.toLowerCase() === walletAddress?.toLowerCase();
 
   if (!canCancel) return null;
 
   const confirmCancel = async () => {
-    if (!walletAddress) return;
+    if (!walletAddress || isCancelling) return;
 
     setIsCancelling(true);
     const toastId = addToast({
@@ -40,6 +69,17 @@ export default function CancelInvoiceButton({
     });
 
     try {
+      const latestInvoice = await preflightInvoiceState(invoice);
+      if (
+        !isInvoiceCancellable(latestInvoice) ||
+        latestInvoice.freelancer.toLowerCase() !== walletAddress.toLowerCase()
+      ) {
+        setOpen(false);
+        throw new Error(
+          `Invoice #${invoice.id.toString()} can no longer be cancelled (current status: ${latestInvoice.status}).`
+        );
+      }
+
       const { tx } = await cancelInvoice(walletAddress, invoice.id);
       const txHash = await execute(tx, {
         expectedAction: 'cancel_invoice',
@@ -58,9 +98,14 @@ export default function CancelInvoiceButton({
       });
       setOpen(false);
     } catch (error) {
+      if (error instanceof InvoiceStateChangedError) {
+        setOpen(false);
+        onCancelled?.(error.latestInvoice);
+      }
       updateToast(toastId, {
         type: 'error',
-        title: 'Cancellation failed',
+        title:
+          error instanceof InvoiceStateChangedError ? 'Invoice changed' : 'Cancellation failed',
         message: error instanceof Error ? error.message : 'The invoice could not be cancelled.',
       });
     } finally {
@@ -84,11 +129,18 @@ export default function CancelInvoiceButton({
       </button>
 
       {open ? (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+        <Dialog
+          aria-labelledby={titleId}
+          onClose={() => setOpen(false)}
+          isBusy={isCancelling}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm"
+        >
           <div className="w-full max-w-md rounded-2xl border border-outline-variant/20 bg-surface-container-lowest shadow-2xl">
             <div className="border-b border-outline-variant/10 p-6">
-              <h3 className="flex items-center gap-2 text-xl font-bold text-error">
-                <span className="material-symbols-outlined">warning</span>
+              <h3 id={titleId} className="flex items-center gap-2 text-xl font-bold text-error">
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  warning
+                </span>
                 Cancel Invoice
               </h3>
             </div>
@@ -117,8 +169,9 @@ export default function CancelInvoiceButton({
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       ) : null}
+      {signingModal}
     </>
   );
 }

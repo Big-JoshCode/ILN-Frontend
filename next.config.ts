@@ -17,7 +17,36 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
   async headers() {
     return [
       {
+        // Baseline CSP, clickjacking, MIME-sniffing, and referrer protections
+        // applied to every page (including wallet signing flows) and API route.
         source: '/:path*',
+        headers: [
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+          {
+            key: 'X-Frame-Options',
+            value: 'DENY',
+          },
+          {
+            key: 'X-XSS-Protection',
+            value: '1; mode=block',
+          },
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'geolocation=(), microphone=(), camera=(), browsing-topics=()',
+          },
+        ],
+      },
+      {
+        // Tightened response headers for API endpoints so JSON/API payloads
+        // cannot be framed, MIME-sniffed, leaked via Referer, or cached.
+        source: '/api/:path*',
         headers: [
           {
             key: 'Content-Security-Policy',
@@ -48,11 +77,11 @@ const nextConfig: NextConfig & { allowedDevOrigins?: string[] } = {
           },
           {
             key: 'Referrer-Policy',
-            value: 'strict-origin-when-cross-origin',
+            value: 'no-referrer',
           },
           {
-            key: 'Permissions-Policy',
-            value: 'geolocation=(), microphone=(), camera=()',
+            key: 'Cache-Control',
+            value: 'no-store',
           },
         ],
       },
@@ -147,6 +176,25 @@ const pwaWrapped = withPWA({
       },
     },
     {
+      // Financial API endpoints (indexer, invoices, transactions, wallet,
+      // settlement, payer, escrow, rpc) must never be persisted by Workbox
+      // so SW updates or network recovery cannot replay stale financial state (#1354).
+      urlPattern:
+        /\/api\/(?:indexer|invoices|transactions|wallet|settlement|payer|escrow|rpc|submit|fund|repay)(?:\/|\?|$)/i,
+      handler: 'NetworkOnly',
+    },
+    {
+      // Financial application document routes bypass the 24h `pages` cache so
+      // stale invoice/transaction shells are never restored after reconnect (#1354).
+      // Regex is inlined so Workbox function serialization remains self-contained.
+      urlPattern: ({ request, url }: { request: Request; url: URL }) =>
+        request.destination === 'document' &&
+        /^\/(?:dashboard|invoices|i|payer|portfolio|submit|transactions|marketplace|stats)(?:\/|$)/i.test(
+          url.pathname
+        ),
+      handler: 'NetworkOnly',
+    },
+    {
       urlPattern: /\/api\/.*$/i,
       handler: 'NetworkFirst',
       options: {
@@ -178,15 +226,21 @@ const pwaWrapped = withPWA({
   ],
 })(nextConfig);
 
-// Wrap with Sentry to enable source map upload at build time.
-// Source maps are deleted from the Vercel CDN after upload (hideSourceMaps: true)
-// so they are not publicly accessible. See docs/sentry-integration.md.
+// Wrap with Sentry to enable source map upload at build time. Builds use Turbopack, where the
+// SDK uploads from Next's `runAfterProductionCompile` hook (requires @sentry/nextjs >= 10) and
+// then deletes the maps so they are never served. See docs/sentry-integration.md.
 export default withSentryConfig(pwaWrapped, {
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: !process.env.CI,
   sourcemaps: {
+    // Without a token nothing can be uploaded, so do not generate browser source maps that
+    // would otherwise be deployed publicly.
+    disable: !process.env.SENTRY_AUTH_TOKEN,
     deleteSourcemapsAfterUpload: true,
   },
-  disableLogger: true,
+  webpack: {
+    treeshake: { removeDebugLogging: true },
+  },
 });
