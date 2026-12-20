@@ -5,11 +5,11 @@ import { getAdminActions, type AdminAction } from '@/utils/soroban';
 import { adminKeys, QUERY_TIMINGS } from './queries/keys';
 
 /**
- * Polls the contract's `get_admin_actions()` view to surface the multisig
+ * Polls the contract's `get_recent_admin_actions()` view to surface the multisig
  * admin action audit log. Used by both the admin dashboard panel and the
  * public transparency page.
  *
- * Falls back to an empty array when the contract view does not exist yet.
+ * A failed read rejects, so consumers see `isError` instead of an empty log.
  */
 export function useAdminActions(limit: number = 50) {
   return useQuery<AdminAction[]>({
